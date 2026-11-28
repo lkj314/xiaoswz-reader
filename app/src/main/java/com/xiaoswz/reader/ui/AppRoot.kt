@@ -226,8 +226,6 @@ fun AppRoot() {
     LaunchedEffect(Unit) {
         val shelf = BookshelfRepository(context.applicationContext)
         shelf.repairCovers { slug -> ApiClient.api.getBookDetail(bookId = slug).coverUrl }
-        // 先把 DataStore 里残留的 vercel.app 旧后端地址迁移到默认局域网地址（0.6.5）
-        appSettings.migrateBackendUrlIfNeeded()
         // 无条件注入后端身份（设备头 + 地址），保证投票/评分/评论等互动调用有身份，
         // 与云同步解耦（同步可能被节流跳过，但互动调用不应等同步）。
         BackendClient.setDeviceId(appSettings.getDeviceId())

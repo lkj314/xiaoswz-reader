@@ -86,3 +86,7 @@ build_log.txt
 tools/gen_meta_icons.py
 tools/apply_meta_icons.py
 tools/icons_preview.svg
+
+# AutoClaw 运行时目录与图标预览（严禁入库）
+.zwork/
+tools/meta_cover_preview.svg
