@@ -191,6 +191,29 @@ fun ReaderSettingsSheet(
             }
         }
 
+        SettingRow(icon = MetaIcons.Timer, label = "定时关闭") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("关" to 0, "15分" to 15, "30分" to 30, "60分" to 60).forEach { (label, value) ->
+                    FilterChip(
+                        selected = settings.ttsSleepMinutes == value,
+                        onClick = { onChange { it.copy(ttsSleepMinutes = value) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+        SettingRow(icon = MetaIcons.MenuBook, label = "朗读范围") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("只读本章" to 0, "全书顺读" to 1).forEach { (label, value) ->
+                    FilterChip(
+                        selected = settings.ttsRange == value,
+                        onClick = { onChange { it.copy(ttsRange = value) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+
         HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
         // ── 护眼 ──

@@ -116,6 +116,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiaoswz.reader.CrashLogger
 import com.xiaoswz.reader.data.stats.ReadingTimeTracker
 import com.xiaoswz.reader.tts.TtsPlaybackService
+import com.xiaoswz.reader.tts.TtsSession
+import com.xiaoswz.reader.tts.TtsTextSplitter
 import com.xiaoswz.reader.data.model.ChapterDto
 import com.xiaoswz.reader.data.settings.ReaderSettings
 import com.xiaoswz.reader.data.community.CommunityRepository
@@ -183,6 +185,8 @@ fun ReaderScreen(
     val ttsSentences = remember { mutableStateOf<List<String>>(emptyList()) }
     val ttsSentenceRanges = remember { mutableStateOf<List<SentenceRange>>(emptyList()) } // 每句在原文中的 [start,end)，供锚点高亮
     val ttsChapterId = remember { mutableStateOf<String?>(null) } // TTS 当前断句对应的是哪一章
+    // 听书会话状态（范围 / 定时关闭）：抽到 TtsSession 后可单测，见 TtsSessionTest
+    val ttsSession = remember { TtsSession() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     LaunchedEffect(bookSlug, chapterId) {
@@ -490,31 +494,28 @@ fun ReaderScreen(
                 viewModel.requestScrollToChapter(chapterId)
             }
 
-            // ── 听书 TTS：逐句朗读当前章，读完自动续下一章 ──
-            // 断句并保留每句在原文中的区间，供锚点高亮精确对齐
-            fun splitToSentencesWithRanges(text: String): List<SentenceRange> {
-                if (text.isEmpty()) return emptyList()
-                val regex = Regex("(?<=[。！？!?；;\\n])")
-                val ranges = mutableListOf<SentenceRange>()
-                var cursor = 0
-                for (part in regex.split(text)) {
-                    val trimmed = part.trim()
-                    if (trimmed.isBlank()) { cursor += part.length; continue }
-                    val start = cursor + part.indexOf(trimmed)
-                    val end = start + trimmed.length
-                    ranges.add(SentenceRange(trimmed, start, end))
-                    cursor += part.length
-                }
-                return ranges
-            }
+            // ── 听书 TTS：逐句朗读，按「朗读范围」决定是否续下一章 ──
+            // 断句已抽到 tts/TtsTextSplitter（可单测），此处只做 SentenceRange 映射
+            fun splitToSentencesWithRanges(text: String): List<SentenceRange> =
+                TtsTextSplitter.split(text).map { SentenceRange(it.text, it.start, it.end) }
 
             fun speakCurrentSentence() {
                 val engine = ttsEngine.value ?: return
+                // 定时关闭到点：立即停读（睡前听书否则会整夜朗读、耗电耗流量）
+                if (ttsSession.isSleepExpired()) {
+                    ttsSession.cancelSleepTimer()
+                    engine.stop()
+                    ttsSpeaking = false
+                    android.widget.Toast.makeText(
+                        context, "定时关闭已到，已停止朗读", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    return
+                }
                 val list = ttsSentences.value
                 val idx = ttsIndex.value
                 if (idx >= list.size) {
-                    // 本章读完：自动续读下一章（currentChapterId 变化会触发下方 LaunchedEffect 重新朗读）
-                    if (viewModel.uiState.value.hasNextChapter) {
+                    // 本章读完：按「朗读范围」决定续读下一章还是停下
+                    if (ttsSession.shouldContinueToNextChapter() && viewModel.uiState.value.hasNextChapter) {
                         ttsIndex.value = 0
                         viewModel.nextChapter()
                     } else {
@@ -543,6 +544,15 @@ fun ReaderScreen(
                 ttsSentenceRanges.value = ranges
                 ttsSentences.value = ranges.map { it.text }
                 ttsChapterId.value = chapterId
+                // 应用朗读范围；定时关闭只在「本次没有计时」时启动（暂停续播不重置倒计时）
+                ttsSession.range = if (state.settings.ttsRange == 0) {
+                    TtsSession.Range.CHAPTER
+                } else {
+                    TtsSession.Range.BOOK
+                }
+                if (state.settings.ttsSleepMinutes > 0 && !ttsSession.hasSleepTimer()) {
+                    ttsSession.setSleepTimer(state.settings.ttsSleepMinutes)
+                }
                 // 找到选中偏移所在的句子下标（找不到则从头）
                 val idx = ranges.indexOfFirst { offset >= it.start && offset < it.end }
                     .let { if (it < 0) 0 else it }

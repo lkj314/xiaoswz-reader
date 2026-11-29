@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 118
-        versionName = "0.21.1" // 0.21.1·首屏提速与测试扩充：① 后端 /api/home 与 /api/leaderboards/* 加 Edge 缓存（s-maxage=60 + SWR 600），首页不再每次冷启动；② 抽出三处纯函数（简繁字表、+N 章增量、备份条目名校验）并补 12 个单测，安卓用例从 11 → 23；③ 备份恢复的路径穿越校验由「只查 / 与 ..」收紧为纯文件名白名单。
+        versionCode = 119
+        versionName = "0.22.0" // 0.22.0·听书与同步体验：① 听书新增「定时关闭」（15/30/60 分钟到点自动停）与「朗读范围」（只读本章 / 全书顺读）；② 断句从 ReaderScreen 抽到 tts/TtsTextSplitter（保留原文偏移，长句按逗号二次切、碎片并入前句）；③ 听书会话状态抽到 tts/TtsSession；④ 云同步发现「另一台设备读到别处」时启动提示一次，不再静默覆盖本机进度；⑤ 用例 23 → 36（新增断句 6 + 会话 7）。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

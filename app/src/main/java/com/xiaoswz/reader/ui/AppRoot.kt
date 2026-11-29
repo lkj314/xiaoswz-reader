@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -231,6 +233,10 @@ private fun NavHostController.navigateTopLevel(route: String) {
 fun AppRoot() {
     val context = LocalContext.current
     val appSettings = remember { AppSettingsRepository(context.applicationContext) }
+    // 0.22.0：云同步发现「另一台设备读到了别处」时提示一次（不再静默改掉本机进度）
+    var progressConflicts by remember {
+        mutableStateOf<List<SyncRepository.ProgressConflict>>(emptyList())
+    }
     // 启动即恢复书架：清空过大的 data: 封面（防 CursorWindow 溢出崩溃），并联网按 slug 重新拉取封面写回
     LaunchedEffect(Unit) {
         val shelf = BookshelfRepository(context.applicationContext)
@@ -245,6 +251,8 @@ fun AppRoot() {
         AuthRepository.refreshSession()
         // 启动节流云同步（离线优先，不阻塞 UI；后端未启动也不影响本地使用）
         SyncRepository(context.applicationContext).syncIfNeeded()
+        // 同步可能覆盖了本机进度：若有跨设备冲突，启动后提示一次
+        progressConflicts = SyncRepository.consumeConflicts()
         // 补传离线期间累计的阅读时长（失败静默，待传项保留）
         ReadingTimeTracker.flush(context.applicationContext)
     }
@@ -285,6 +293,27 @@ fun AppRoot() {
                 visible = !showSplash,
                 enter = fadeIn(animationSpec = tween(500)),
             ) { AppShell() }
+
+            if (progressConflicts.isNotEmpty()) {
+                AlertDialog(
+                    onDismissRequest = { progressConflicts = emptyList() },
+                    title = { Text("阅读进度已同步") },
+                    text = {
+                        val lines = progressConflicts.take(3).joinToString("\n") {
+                            "《${it.bookTitle}》在其他设备上读到新章节"
+                        }
+                        Text(
+                            lines + "\n\n本机进度已跟随云端更新。" +
+                                "如需从原来的位置继续，可在书架中重新打开该书。",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { progressConflicts = emptyList() }) {
+                            Text("知道了")
+                        }
+                    },
+                )
+            }
         }
     }
 }

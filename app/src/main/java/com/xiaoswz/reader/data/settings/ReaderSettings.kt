@@ -45,6 +45,10 @@ data class ReaderSettings(
     val prefetchWifiOnly: Boolean = false,
     /** 听书语音语速 0.5~2.0，默认 1.0 */
     val ttsRate: Float = 1.0f,
+    /** 听书定时关闭（分钟），0＝关闭；到点自动停读 */
+    val ttsSleepMinutes: Int = 0,
+    /** 听书范围：1＝全书顺读（默认），0＝只读本章 */
+    val ttsRange: Int = 1,
     /** 护眼蓝光过滤：叠加暖色滤镜降低蓝光 */
     val blueLightFilter: Boolean = false,
     /** 屏幕亮度：-1 跟随系统，0f..1f 手动（0.20.6） */
@@ -102,6 +106,8 @@ class ReaderSettingsRepository(private val context: Context) {
         val PREFETCH_WIFI_ONLY = booleanPreferencesKey("prefetch_wifi_only")
         val CONTINUOUS = booleanPreferencesKey("continuous_scroll")
         val TTS_RATE = floatPreferencesKey("tts_rate")
+        val TTS_SLEEP_MINUTES = intPreferencesKey("tts_sleep_minutes")
+        val TTS_RANGE = intPreferencesKey("tts_range")
         val BLUE_LIGHT = booleanPreferencesKey("blue_light_filter")
         val BRIGHTNESS = floatPreferencesKey("screen_brightness")
         val WARMTH = floatPreferencesKey("warmth")
@@ -135,6 +141,8 @@ class ReaderSettingsRepository(private val context: Context) {
             continuousScroll = this[Keys.CONTINUOUS] ?: defaults.continuousScroll,
             prefetchWifiOnly = this[Keys.PREFETCH_WIFI_ONLY] ?: defaults.prefetchWifiOnly,
             ttsRate = this[Keys.TTS_RATE] ?: defaults.ttsRate,
+            ttsSleepMinutes = this[Keys.TTS_SLEEP_MINUTES] ?: defaults.ttsSleepMinutes,
+            ttsRange = this[Keys.TTS_RANGE] ?: defaults.ttsRange,
             blueLightFilter = this[Keys.BLUE_LIGHT] ?: defaults.blueLightFilter,
             brightness = this[Keys.BRIGHTNESS] ?: defaults.brightness,
             warmth = this[Keys.WARMTH] ?: defaults.warmth,
@@ -180,6 +188,8 @@ class ReaderSettingsRepository(private val context: Context) {
             prefs[Keys.TTS_RATE] = next.ttsRate.coerceIn(
                 ReaderSettings.MIN_TTS_RATE, ReaderSettings.MAX_TTS_RATE,
             )
+            prefs[Keys.TTS_SLEEP_MINUTES] = next.ttsSleepMinutes.coerceIn(0, 120)
+            prefs[Keys.TTS_RANGE] = next.ttsRange.coerceIn(0, 1)
             prefs[Keys.BLUE_LIGHT] = next.blueLightFilter
             prefs[Keys.BRIGHTNESS] = next.brightness.coerceIn(-1f, 1f)
             prefs[Keys.WARMTH] = next.warmth.coerceIn(0f, 1f)

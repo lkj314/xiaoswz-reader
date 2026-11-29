@@ -34,12 +34,39 @@ class SyncRepository(context: Context) {
         private const val BOOK_SOURCE = "xiaoswz"
         private const val SYNC_INTERVAL_MS = 30 * 60 * 1000L // 启动自动同步最小间隔 30 分钟
         private const val TAG = "SyncRepository"
+
+        /**
+         * 最近一次同步发现的进度冲突。放在 companion 里是因为它由后台同步写入、
+         * 由 AppRoot 的 UI 消费，二者不是同一个实例。
+         */
+        @Volatile
+        private var pendingConflicts: List<ProgressConflict> = emptyList()
+
+        /** 取走并清空（弹一次就够，避免每次启动重复打扰） */
+        fun consumeConflicts(): List<ProgressConflict> {
+            val c = pendingConflicts
+            pendingConflicts = emptyList()
+            return c
+        }
     }
 
     data class SyncResult(
         val bookshelfCount: Int = 0,
         val progressCount: Int = 0,
         val message: String = "",
+    )
+
+    /**
+     * 进度冲突（0.22.0）：云端的更新更晚、且章节与本机不同 —— 说明另一台设备读到了别处。
+     *
+     * 处理策略：仍然以云端为准（多设备场景下云端更可信），但**告知用户**，
+     * 而不是像以前那样静默把本机进度改掉。发现即入队，由 AppRoot 弹窗消费一次。
+     */
+    data class ProgressConflict(
+        val bookId: String,
+        val bookTitle: String,
+        val cloudChapterId: String,
+        val localChapterId: String?,
     )
 
     /** 启动时的节流同步：自动同步开启且距上次超过间隔才执行 */
@@ -151,14 +178,31 @@ class SyncRepository(context: Context) {
 
         // 进度合并（重新读取，包含上面新增的本地书）
         val localAfter = shelf.observeAll().first().associateBy { it.slug }
+        val conflicts = mutableListOf<ProgressConflict>()
         for (rp in remote.progress) {
             val local = localAfter[rp.bookId] ?: continue
             if (rp.updatedAt >= local.lastReadAt && !rp.chapterId.isNullOrBlank()) {
+                // 冲突：云端更晚且停在不同章节 —— 另一台设备读到了别处。
+                // 仍以云端为准（多设备下更可信），但要记录下来告诉用户，而不是静默改掉本机进度。
+                if (rp.updatedAt > local.lastReadAt &&
+                    !local.lastChapterId.isNullOrBlank() &&
+                    rp.chapterId != local.lastChapterId
+                ) {
+                    conflicts.add(
+                        ProgressConflict(
+                            bookId = rp.bookId,
+                            bookTitle = local.title,
+                            cloudChapterId = rp.chapterId,
+                            localChapterId = local.lastChapterId,
+                        ),
+                    )
+                }
                 // 修复（M9）：第三个参数原先恒传 null，会把本地已有的章节标题覆盖清空。
                 // 云端进度不带标题，故用本地现有标题兜底。
                 shelf.updateProgress(rp.bookId, rp.chapterId, local.lastChapterTitle, rp.updatedAt)
             }
         }
+        pendingConflicts = conflicts
     }
 
     /**

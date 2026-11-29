@@ -171,6 +171,8 @@ object BackupManager {
         put("continuousScroll", s.continuousScroll)
         put("prefetchWifiOnly", s.prefetchWifiOnly)
         put("ttsRate", s.ttsRate.toDouble())
+        put("ttsSleepMinutes", s.ttsSleepMinutes)
+        put("ttsRange", s.ttsRange)
         put("blueLightFilter", s.blueLightFilter)
         put("brightness", s.brightness.toDouble())
         put("warmth", s.warmth.toDouble())
@@ -200,6 +202,8 @@ object BackupManager {
             continuousScroll = o.optBoolean("continuousScroll", d.continuousScroll),
             prefetchWifiOnly = o.optBoolean("prefetchWifiOnly", d.prefetchWifiOnly),
             ttsRate = o.optDouble("ttsRate", d.ttsRate.toDouble()).toFloat(),
+            ttsSleepMinutes = o.optInt("ttsSleepMinutes", d.ttsSleepMinutes),
+            ttsRange = o.optInt("ttsRange", d.ttsRange),
             blueLightFilter = o.optBoolean("blueLightFilter", d.blueLightFilter),
             brightness = o.optDouble("brightness", d.brightness.toDouble()).toFloat(),
             warmth = o.optDouble("warmth", d.warmth.toDouble()).toFloat(),
