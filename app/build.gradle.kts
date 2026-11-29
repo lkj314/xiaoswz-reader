@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 115
-        versionName = "0.20.7" // 0.20.7·首页重排：去掉欢迎 Hero 与自动轮播，首屏改为「继续阅读 + 追更（+N 章）」；新增本周主推 1 大 2 小拼贴、热度/月票/新书三榜 Tabs、公告条、精选书单横滑、书库入口重绘；HomeViewModel 五路数据并行 + 缓存兜底；BookUpdateStore 记录最新章节数支持增量；SectionHeader 动作改文字链修 MetaButton 塌陷。
+        versionCode = 116
+        versionName = "0.20.8" // 0.20.8·稳定性与包体版：① 正式发 R8 release 包（实测 14.4MB→3.2MB，同签名可原地升级，去 debuggable 与 compose ui-tooling）；② Room 移除 fallbackToDestructiveMigration + exportSchema，改 schema 不再清空书架；③ 删除「含 vercel.app 就改写更新地址」的破坏性迁移（会覆盖用户自填的后端通道）；④ 用户中心新增后端地址编辑 + /api/health 连接自测（此前 setBackendBaseUrl 无任何调用点，大陆用户无法绕开被污染域名）；⑤ proguard 补 Room 反射与堆栈行号保留规则。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")
@@ -97,4 +97,10 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+}
+
+// Room 导出 schema（0.20.8）：exportSchema=true 时必须给输出目录，
+// 否则 KSP 只报警告不落盘，未来写 Migration 就没有基线可对照。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

@@ -1,6 +1,15 @@
 package com.xiaoswz.reader.ui.settings
 
+import android.widget.Toast
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.OutlinedTextField
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import com.xiaoswz.reader.ui.components.MetaButton
+import com.xiaoswz.reader.ui.components.MetaButtonVariant
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -89,11 +98,98 @@ fun UserCenterScreen(
     var syncing by remember { mutableStateOf(false) }
     var syncMsg by remember { mutableStateOf<String?>(null) }
     var backendUrl by remember { mutableStateOf(BuildConfig.BACKEND_BASE_URL) }
+    // 0.20.8：后端地址改为可编辑 + 可自测。此前 setBackendBaseUrl() 在全项目没有任何调用点，
+    // 大陆用户遇到默认域名被 DNS 污染时只能看到地址、无法修改，等于没有逃生口。
+    var showBackendEdit by remember { mutableStateOf(false) }
+    var backendDraft by remember { mutableStateOf("") }
+    var backendProbeMsg by remember { mutableStateOf<String?>(null) }
+    var backendProbing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         lastSyncAt = appSettings.lastSyncAtFlow.first()
         autoSync = appSettings.autoSyncFlow.first()
         backendUrl = appSettings.backendBaseUrlFlow.first()
+    }
+
+    if (showBackendEdit) {
+        AlertDialog(
+            onDismissRequest = { showBackendEdit = false },
+            title = { Text("后端地址") },
+            text = {
+                Column(
+                    modifier = Modifier.imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = backendDraft,
+                        onValueChange = {
+                            backendDraft = it
+                            backendProbeMsg = null
+                        },
+                        singleLine = true,
+                        label = { Text("例如 https://your-backend.example.com") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "填写可访问的后端根地址（不带 /api）。默认域名在大陆可能被 DNS 污染，" +
+                            "换成自己实测可用的地址即可，保存后立即生效。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlassTokens.SecondaryLabel,
+                    )
+                    backendProbeMsg?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (it.startsWith("✓")) GlassTokens.SystemBlue else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MetaButton(
+                            text = if (backendProbing) "测试中…" else "测试连接",
+                            onClick = {
+                                val target = normalizeBackendUrl(backendDraft)
+                                if (target.isEmpty()) {
+                                    backendProbeMsg = "请先填写地址"
+                                } else {
+                                    backendProbing = true
+                                    backendProbeMsg = null
+                                    scope.launch {
+                                        backendProbeMsg = probeBackend(target)
+                                        backendProbing = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            variant = MetaButtonVariant.Outline,
+                            enabled = !backendProbing,
+                        )
+                        MetaButton(
+                            text = "保存",
+                            onClick = {
+                                val target = normalizeBackendUrl(backendDraft)
+                                if (target.isEmpty()) {
+                                    backendProbeMsg = "请先填写地址"
+                                } else {
+                                    scope.launch {
+                                        appSettings.setBackendBaseUrl(target)
+                                        BackendClient.setBaseUrl(target)
+                                        backendUrl = target
+                                        showBackendEdit = false
+                                        Toast.makeText(context, "已切换后端地址", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !backendProbing,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+        )
     }
 
     if (showLogoutConfirm) {
@@ -221,7 +317,24 @@ fun UserCenterScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("云同步", style = MaterialTheme.typography.titleMedium, color = GlassTokens.Label, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("后端地址：$backendUrl", style = MaterialTheme.typography.bodySmall, color = GlassTokens.SecondaryLabel)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                backendDraft = backendUrl
+                                backendProbeMsg = null
+                                showBackendEdit = true
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "后端地址：$backendUrl",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GlassTokens.SecondaryLabel,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("修改", style = MaterialTheme.typography.bodySmall, color = GlassTokens.SystemBlue)
+                    }
                     if (isLoggedIn) {
                         Text(
                             if (lastSyncAt == 0L) "上次同步：从未" else "上次同步：${formatSyncTime(lastSyncAt)}",
@@ -301,4 +414,38 @@ fun UserCenterScreen(
 private fun formatSyncTime(ts: Long): String {
     val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
     return sdf.format(java.util.Date(ts))
+}
+
+/**
+ * 归一化用户输入的后端地址（0.20.8）：补协议、去尾斜杠、去误填的 /api 后缀。
+ * 用户复制粘贴时常带营销页路径或末尾斜杠，BackendClient 拼接会变成 //api 双斜杠。
+ */
+private fun normalizeBackendUrl(raw: String): String {
+    var u = raw.trim()
+    if (u.isEmpty()) return ""
+    if (!u.startsWith("http://", ignoreCase = true) && !u.startsWith("https://", ignoreCase = true)) {
+        u = "https://$u"
+    }
+    u = u.trimEnd('/')
+    if (u.lowercase().endsWith("/api")) u = u.dropLast(4)
+    return u.trimEnd('/')
+}
+
+/** 探测 /api/health，返回可直接展示给用户的中文结论（绝不抛异常） */
+private suspend fun probeBackend(baseUrl: String): String = withContext(Dispatchers.IO) {
+    val client = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .build()
+    runCatching {
+        client.newCall(Request.Builder().url("$baseUrl/api/health").get().build()).execute().use { resp ->
+            if (resp.isSuccessful) {
+                "✓ 连接正常（HTTP ${resp.code}）"
+            } else {
+                "HTTP ${resp.code}：地址可达，但返回不是健康检查结果，请确认是后端根地址"
+            }
+        }
+    }.getOrElse { e ->
+        "连接失败：${e.message ?: e::class.java.simpleName}"
+    }
 }

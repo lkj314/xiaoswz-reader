@@ -128,15 +128,11 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         val s = repo.settingsFlow.first()
-        var url = s.updateServerUrl
-        // 一次性数据迁移：旧版（0.6.2 之前）的 vercel.app 更新地址在国内被 DNS 污染、
-        // 0.6.3 已把 BuildConfig.DEFAULT_UPDATE_SERVER 切到 GitHub raw，
-        // 但 DataStore 里持久化的旧值会覆盖默认值，导致升级后输入框仍显示旧 URL。
-        // 启动检测到含 vercel.app 时自动改写到当前默认地址并回写。
-        if (url.contains("vercel.app", ignoreCase = true)) {
-            url = BuildConfig.DEFAULT_UPDATE_SERVER
-            repo.update { it.copy(updateServerUrl = url) }
-        }
+        // 0.20.8：删除「只要 URL 含 vercel.app 就改写为 DEFAULT_UPDATE_SERVER」的旧迁移。
+        // 它会误伤真实场景——0.20.6 起「用户手动配置的后端 /lan-update」也是候选通道，
+        // 而后端恰好挂在 *.vercel.app 上时，每次进设置页都会被静默覆盖成 GitHub raw，
+        // 等于把用户自己填的可用地址吃掉。且 UpdateManager 本身有多候选兜底，无需再改写。
+        val url = s.updateServerUrl
         updateServerUrl = url
         themeIndex = s.themeIndex
         prefetchNext = s.prefetchNext

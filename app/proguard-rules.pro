@@ -31,3 +31,13 @@
 -keep class coil.** { *; }
 -keep interface coil.** { *; }
 -dontwarn coil.**
+
+# Room（0.20.8 起正式发 release 包）：AppDatabase_Impl 由 Room 在运行时按类名反射查找，
+# 混淆后名字对不上会直接崩在第一次打开数据库（书架全空/闪退）。
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class com.xiaoswz.reader.data.bookshelf.AppDatabase_Impl { *; }
+
+# 崩溃日志可读性：CrashLogger 上报的堆栈需要行号与源文件名，
+# 否则线上崩溃全是 a.b.c(Unknown Source)，等于没有。
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
