@@ -120,8 +120,16 @@ internal fun ChapterBlockView(
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
+        // 简繁转换（0.20.6）：1:1 映射，长度不变，标注偏移安全
+        val displayContent = remember(block.content, settings.traditionalChinese) {
+            if (settings.traditionalChinese) {
+                com.xiaoswz.reader.data.text.TextConverter.toTraditional(block.content)
+            } else {
+                block.content
+            }
+        }
         SegmentMarkedText(
-            text = block.content,
+            text = displayContent,
             annotations = annotations,
             readingRange = if (isReadingChapter) readingRange else null,
             theme = theme,

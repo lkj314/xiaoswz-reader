@@ -201,6 +201,48 @@ fun ReaderSettingsSheet(
             label = "蓝光过滤",
             checked = settings.blueLightFilter,
         ) { v -> onChange { it.copy(blueLightFilter = v) } }
+        // 亮度（0.20.6）：-1 = 跟随系统
+        SettingSwitchRow(
+            icon = MetaIcons.Lightbulb,
+            label = "亮度跟随系统",
+            checked = settings.brightness < 0f,
+        ) { follow ->
+            onChange { it.copy(brightness = if (follow) -1f else 0.6f) }
+        }
+        if (settings.brightness >= 0f) {
+            SettingRow(icon = MetaIcons.Lightbulb, label = "屏幕亮度") {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Slider(
+                        value = settings.brightness.coerceIn(0.02f, 1f),
+                        onValueChange = { v -> onChange { it.copy(brightness = v) } },
+                        valueRange = 0.02f..1f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${(settings.brightness.coerceIn(0f, 1f) * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(44.dp),
+                    )
+                }
+            }
+        }
+        SettingRow(icon = MetaIcons.Nightlight, label = "暖色") {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = settings.warmth.coerceIn(0f, 1f),
+                    onValueChange = { v -> onChange { it.copy(warmth = v) } },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${(settings.warmth.coerceIn(0f, 1f) * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(44.dp),
+                )
+            }
+        }
         SettingSwitchRow(
             icon = MetaIcons.Timer,
             label = "休息提醒",
@@ -239,6 +281,35 @@ fun ReaderSettingsSheet(
                 )
             }
         }
+        if (settings.pageMode == ReaderSettings.MODE_COVER) {
+            SettingRow(icon = MetaIcons.NavigateNext, label = "翻页动画") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.pageAnimation == 1,
+                        onClick = { onChange { it.copy(pageAnimation = 1) } },
+                        label = { Text("滑动") },
+                    )
+                    FilterChip(
+                        selected = settings.pageAnimation == 0,
+                        onClick = { onChange { it.copy(pageAnimation = 0) } },
+                        label = { Text("无动画") },
+                    )
+                }
+            }
+        }
+        if (settings.pageMode == ReaderSettings.MODE_SCROLL) {
+            SettingRow(icon = MetaIcons.PlayArrow, label = "自动滚屏") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("关" to 0, "慢" to 1, "中" to 2, "快" to 3).forEach { (label, value) ->
+                        FilterChip(
+                            selected = settings.autoScrollSpeed == value,
+                            onClick = { onChange { it.copy(autoScrollSpeed = value) } },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
 
@@ -260,6 +331,11 @@ fun ReaderSettingsSheet(
             label = "屏幕常亮",
             checked = settings.keepScreenOn,
         ) { v -> onChange { it.copy(keepScreenOn = v) } }
+        SettingSwitchRow(
+            icon = MetaIcons.Subject,
+            label = "繁体显示",
+            checked = settings.traditionalChinese,
+        ) { v -> onChange { it.copy(traditionalChinese = v) } }
         Spacer(modifier = Modifier.height(24.dp))
     }
 }

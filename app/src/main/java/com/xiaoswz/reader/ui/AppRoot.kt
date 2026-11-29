@@ -60,6 +60,7 @@ import com.xiaoswz.reader.data.bookshelf.BookshelfRepository
 import com.xiaoswz.reader.data.api.ApiClient
 import com.xiaoswz.reader.data.api.BackendClient
 import com.xiaoswz.reader.data.sync.SyncRepository
+import com.xiaoswz.reader.data.stats.ReadingTimeTracker
 import com.xiaoswz.reader.data.auth.AuthRepository
 import com.xiaoswz.reader.ui.bookstore.HomeScreen
 import com.xiaoswz.reader.ui.bookstore.BookLibraryScreen
@@ -67,6 +68,9 @@ import com.xiaoswz.reader.ui.community.CommunityScreen
 import com.xiaoswz.reader.ui.booklist.BooklistsScreen
 import com.xiaoswz.reader.ui.booklist.BooklistDetailScreen
 import com.xiaoswz.reader.ui.detail.BookDetailScreen
+import com.xiaoswz.reader.ui.me.MeScreen
+import com.xiaoswz.reader.ui.annotation.AnnotationCenterScreen
+import com.xiaoswz.reader.ui.download.DownloadCenterScreen
 import com.xiaoswz.reader.ui.detail.CharacterDetailScreen
 import com.xiaoswz.reader.ui.creator.CreatorHubScreen
 import com.xiaoswz.reader.ui.creator.CharacterAdminScreen
@@ -120,6 +124,11 @@ object Routes {
     const val ANNOUNCEMENT_ADMIN = "announcement-admin" // 公告管理
     const val SEGMENT_COMMENTS = "segment-comments/{bookSlug}" // 0.15.3 段评独立全屏页（跨章聚合）
 
+    // 0.20.6 底栏收敛：设置/书单/工坊降为「我的」下的二级入口
+    const val ME = "me"
+    const val ANNOTATION_CENTER = "annotation-center"
+    const val DOWNLOAD_CENTER = "download-center"
+
     // slug 可能含中文，必须 URL 编码后再拼路由
     fun detail(slug: String) = "detail/${Uri.encode(slug)}"
     fun reader(bookSlug: String, chapterId: String) =
@@ -162,10 +171,8 @@ private val TopLevelRoutes = setOf(
     Routes.HOME,
     Routes.BOOKSHELF,
     Routes.COMMUNITY,
-    Routes.BOOKLISTS,
-    Routes.PLUGIN_PLAZA,
     Routes.CIRCLE_HUB,
-    Routes.SETTINGS,
+    Routes.ME,
 )
 
 private data class BottomTab(
@@ -174,14 +181,16 @@ private data class BottomTab(
     val icon: Int,
 )
 
+/**
+ * 0.20.6 底栏 7 → 5：设置/书单/工坊收进「我的」，单手可及；
+ * 原入口仍 ≤2 次点击可达（我的 → 设置 / 书单 / 创意工坊）。
+ */
 private val BottomTabs = listOf(
     BottomTab(Routes.HOME, "首页", R.drawable.ic_nav_wave),
     BottomTab(Routes.BOOKSHELF, "书架", R.drawable.ic_nav_books),
     BottomTab(Routes.COMMUNITY, "社区", R.drawable.ic_nav_compass),
     BottomTab(Routes.CIRCLE_HUB, "书圈", R.drawable.ic_nav_wallet),
-    BottomTab(Routes.BOOKLISTS, "书单", R.drawable.ic_nav_booklist),
-    BottomTab(Routes.PLUGIN_PLAZA, "工坊", R.drawable.ic_nav_plugin),
-    BottomTab(Routes.SETTINGS, "设置", R.drawable.ic_nav_user),
+    BottomTab(Routes.ME, "我的", R.drawable.ic_nav_user),
 )
 
 // 全应用页面转场：横向滑动 + 淡入（书城→详情→阅读不再硬切）
@@ -236,6 +245,8 @@ fun AppRoot() {
         AuthRepository.refreshSession()
         // 启动节流云同步（离线优先，不阻塞 UI；后端未启动也不影响本地使用）
         SyncRepository(context.applicationContext).syncIfNeeded()
+        // 补传离线期间累计的阅读时长（失败静默，待传项保留）
+        ReadingTimeTracker.flush(context.applicationContext)
     }
     val themeMode by appSettings.themeModeFlow.collectAsState(initial = AppThemeMode.SYSTEM)
     // v2.1 改为浅色玻璃默认：SYSTEM 跟随改为强制浅色；用户仍可在设置中选择「深色」
@@ -397,6 +408,50 @@ private fun AppShell() {
                     ReadingStatsScreen(
                         onBack = { navController.popBackStack() },
                         onAccountClick = { navController.navigate(Routes.ACCOUNT) },
+                    )
+                }
+
+                // ── 0.20.6 「我的」聚合 + 标注中心 + 下载中心 ──
+                composable(Routes.ME) {
+                    MeScreen(
+                        onOpenUserCenter = { navController.navigate(Routes.USER_CENTER) },
+                        onOpenStats = { navController.navigate(Routes.READING_STATS) },
+                        onOpenAnnotations = { navController.navigate(Routes.ANNOTATION_CENTER) },
+                        onOpenDownloads = { navController.navigate(Routes.DOWNLOAD_CENTER) },
+                        onOpenBooklists = { navController.navigate(Routes.BOOKLISTS) },
+                        onOpenPlugins = { navController.navigate(Routes.PLUGIN_PLAZA) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onOpenReader = { slug, chapterId ->
+                            navController.navigate(Routes.reader(slug, chapterId))
+                        },
+                    )
+                }
+
+                composable(
+                    route = Routes.ANNOTATION_CENTER,
+                    enterTransition = { EnterTransitionX },
+                    exitTransition = { ExitTransitionX },
+                    popEnterTransition = { PopEnterTransitionX },
+                    popExitTransition = { PopExitTransitionX },
+                ) {
+                    AnnotationCenterScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpen = { bookId, chapterId ->
+                            navController.navigate(Routes.reader(bookId, chapterId))
+                        },
+                    )
+                }
+
+                composable(
+                    route = Routes.DOWNLOAD_CENTER,
+                    enterTransition = { EnterTransitionX },
+                    exitTransition = { ExitTransitionX },
+                    popEnterTransition = { PopEnterTransitionX },
+                    popExitTransition = { PopExitTransitionX },
+                ) {
+                    DownloadCenterScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenBook = { slug -> navController.navigate(Routes.detail(slug)) },
                     )
                 }
 

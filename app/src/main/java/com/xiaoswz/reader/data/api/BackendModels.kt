@@ -1048,13 +1048,6 @@ data class AdClickBody(
     val impressionId: String? = null,
 )
 
-@Serializable
-data class AttributionBody(
-    val installChannel: String? = null,
-    val referrer: String? = null,
-    val campaign: String? = null,
-)
-
 // ════════════════════════════════════════════════════════════════
 //  P4 书友圈（社区）DTO —— 后端 0.7.2 落地
 // ════════════════════════════════════════════════════════════════

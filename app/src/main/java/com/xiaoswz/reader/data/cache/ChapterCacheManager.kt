@@ -167,6 +167,18 @@ object ChapterCacheManager {
         dir.listFiles()?.forEach { it.delete() }
     }
 
+    /** 按章节 id 批量删除缓存（下载中心「删除本书」用） */
+    fun deleteChapters(ids: Collection<String>) {
+        ensureDir()
+        ids.forEach { id -> runCatching { fileFor(id).delete() } }
+    }
+
+    /** 给定章节 id 的缓存占用字节数（按书统计占用） */
+    fun sizeBytesOf(ids: Collection<String>): Long {
+        ensureDir()
+        return ids.sumOf { id -> runCatching { fileFor(id).length() }.getOrDefault(0L) }
+    }
+
     // ─────────────────────────────────────────────────────────────
     // suspend 版本：内部切到 Dispatchers.IO 执行同步文件读写。
     // 不改原同步方法签名（历史调用点多），新增版本供协程调用点使用，避免主线程阻塞/ANR。
@@ -198,6 +210,12 @@ object ChapterCacheManager {
 
     suspend fun clearSuspend() =
         withContext(Dispatchers.IO) { clear() }
+
+    suspend fun deleteChaptersSuspend(ids: Collection<String>) =
+        withContext(Dispatchers.IO) { deleteChapters(ids) }
+
+    suspend fun sizeBytesOfSuspend(ids: Collection<String>): Long =
+        withContext(Dispatchers.IO) { sizeBytesOf(ids) }
 
     /** 批量判断「哪些 id 已缓存且新鲜」：一次 IO 调度算完，供目录列表等批量场景避免逐项文件 IO */
     suspend fun freshIdsSuspend(ids: Collection<String>): Set<String> =

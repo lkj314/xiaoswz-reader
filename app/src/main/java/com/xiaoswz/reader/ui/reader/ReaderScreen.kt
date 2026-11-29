@@ -52,11 +52,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -98,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,8 +110,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiaoswz.reader.CrashLogger
+import com.xiaoswz.reader.data.stats.ReadingTimeTracker
+import com.xiaoswz.reader.tts.TtsPlaybackService
 import com.xiaoswz.reader.data.model.ChapterDto
 import com.xiaoswz.reader.data.settings.ReaderSettings
 import com.xiaoswz.reader.data.community.CommunityRepository
@@ -272,6 +279,27 @@ fun ReaderScreen(
         }
     }
 
+    // ── 阅读计时（0.20.6）：只计前台可见，单次 ≥30s 才计入；切后台结算并尝试补传 ──
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, bookSlug) {
+        val appContext = context.applicationContext
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> ReadingTimeTracker.onVisible(bookSlug)
+                Lifecycle.Event.ON_STOP -> {
+                    ReadingTimeTracker.onHidden(appContext)
+                    scope.launch { ReadingTimeTracker.flush(appContext) }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ReadingTimeTracker.onHidden(appContext)
+        }
+    }
+
     // ── 音量键翻页 ──
     LaunchedEffect(Unit) { VolumeKeyBus.readerActive = true }
     LaunchedEffect(state.settings.volumeKeyPaging) {
@@ -340,7 +368,7 @@ fun ReaderScreen(
                 state.settings.pageMode == ReaderSettings.MODE_SCROLL
 
             // 正文预处理（缩进 / 段距）
-            val processed = remember(
+            val processedBase = remember(
                 state.rawContent,
                 state.settings.indentFirstLine,
                 state.settings.paraSpacing,
@@ -350,6 +378,67 @@ fun ReaderScreen(
                     state.settings.indentFirstLine,
                     state.settings.paraSpacing,
                 )
+            }
+            // 简繁转换（0.20.6）：1:1 字符映射 → 长度不变，标注偏移与 TTS 区间完全不受影响
+            val processed = remember(processedBase, state.settings.traditionalChinese) {
+                if (state.settings.traditionalChinese) {
+                    com.xiaoswz.reader.data.text.TextConverter.toTraditional(processedBase)
+                } else {
+                    processedBase
+                }
+            }
+
+            // 自动滚屏（0.20.6）：仅滚动模式；速度 1/2/3 档，菜单打开时暂停
+            LaunchedEffect(
+                state.settings.autoScrollSpeed,
+                state.settings.pageMode,
+                isContinuous,
+                state.currentChapterId,
+            ) {
+                val speed = state.settings.autoScrollSpeed
+                if (speed <= 0 || state.settings.pageMode != ReaderSettings.MODE_SCROLL) return@LaunchedEffect
+                val pxPerTick = when (speed) {
+                    1 -> 2f
+                    2 -> 4.5f
+                    else -> 8f
+                }
+                while (true) {
+                    delay(50)
+                    if (viewModel.uiState.value.menuVisible) continue
+                    if (isContinuous) {
+                        if (lazyListState.canScrollForward) {
+                            runCatching { lazyListState.scrollBy(pxPerTick) }
+                        }
+                    } else {
+                        val max = scrollState.maxValue
+                        if (max != Int.MAX_VALUE && scrollState.value < max) {
+                            scrollState.scrollTo(
+                                (scrollState.value + pxPerTick).toInt().coerceAtMost(max),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 屏幕亮度（0.20.6）：-1 跟随系统；离开阅读器恢复
+            LaunchedEffect(state.settings.brightness) {
+                val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+                val lp = window.attributes
+                val b = state.settings.brightness
+                lp.screenBrightness = if (b < 0f) {
+                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                } else {
+                    b.coerceIn(0.02f, 1f)
+                }
+                window.attributes = lp
+            }
+            DisposableEffect(Unit) {
+                onDispose {
+                    val window = (view.context as? Activity)?.window ?: return@onDispose
+                    val lp = window.attributes
+                    lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = lp
+                }
             }
 
             // 划词标注：进入/换章时同步只读文本字段（offset 相对预处理正文）
@@ -790,6 +879,31 @@ fun ReaderScreen(
                 }
             }
 
+            // 听书前台服务（0.20.6）：朗读期间保活 + 通知栏控制，锁屏可继续
+            LaunchedEffect(ttsSpeaking) {
+                val ctx = context.applicationContext
+                if (ttsSpeaking) {
+                    TtsPlaybackService.start(ctx, "冲浪阅读 · 听书", state.chapterTitle)
+                } else {
+                    TtsPlaybackService.stop(ctx)
+                }
+            }
+
+            // 通知栏 / 锁屏媒体控制 → 阅读器命令
+            DisposableEffect(Unit) {
+                TtsPlaybackService.commandListener = { cmd ->
+                    when (cmd) {
+                        TtsPlaybackService.CMD_TOGGLE -> if (ttsSpeaking) stopTts() else startTts()
+                        TtsPlaybackService.CMD_PREV -> viewModel.prevChapter()
+                        TtsPlaybackService.CMD_NEXT -> viewModel.nextChapter()
+                    }
+                }
+                onDispose {
+                    TtsPlaybackService.commandListener = null
+                    TtsPlaybackService.stop(context.applicationContext)
+                }
+            }
+
             // 听书：开始 / 切章时朗读当前章（引擎就绪才真正发声）
             // 关键：仅当「章节变化」才重新断句并归零；同章内 ttsSpeaking 由 false→true（暂停后续读）
             // 时沿用已有 ttsIndex，从暂停处继续，而不是从头。
@@ -842,6 +956,15 @@ fun ReaderScreen(
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize(),
+                            // 翻页动画（0.20.6）：0=无动画（瞬时吸附），1=默认弹簧滑动
+                            flingBehavior = if (state.settings.pageAnimation == 0) {
+                                PagerDefaults.flingBehavior(
+                                    state = pagerState,
+                                    snapAnimationSpec = tween(durationMillis = 1),
+                                )
+                            } else {
+                                PagerDefaults.flingBehavior(state = pagerState)
+                            },
                         ) { pageIndex ->
                             Column(
                                 modifier = Modifier
@@ -1063,12 +1186,19 @@ fun ReaderScreen(
                 )
             }
 
-            // ── 护眼蓝光过滤层（叠加暖色滤镜，不拦截触摸/滚动）──
-            if (state.settings.blueLightFilter) {
+            // ── 护眼层（蓝光过滤 / 暖色强度，叠加暖色滤镜，不拦截触摸与滚动）──
+            val warmth = state.settings.warmth
+            if (state.settings.blueLightFilter || warmth > 0f) {
+                val alpha = if (warmth > 0f) {
+                    // 0..1 映射到 0.06..0.30，避免一开就过黄
+                    (0.06f + warmth.coerceIn(0f, 1f) * 0.24f)
+                } else {
+                    0.12f
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFFFFB43C).copy(alpha = 0.12f)),
+                        .background(Color(0xFFFFB43C).copy(alpha = alpha)),
                 )
             }
 

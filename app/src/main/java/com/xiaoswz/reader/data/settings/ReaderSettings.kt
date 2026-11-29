@@ -47,6 +47,16 @@ data class ReaderSettings(
     val ttsRate: Float = 1.0f,
     /** 护眼蓝光过滤：叠加暖色滤镜降低蓝光 */
     val blueLightFilter: Boolean = false,
+    /** 屏幕亮度：-1 跟随系统，0f..1f 手动（0.20.6） */
+    val brightness: Float = -1f,
+    /** 暖色强度 0f..1f（0.20.6）：比蓝光开关更细腻，独立叠加 */
+    val warmth: Float = 0f,
+    /** 简繁转换：仅影响显示，1:1 字符映射，不改变标注偏移（0.20.6） */
+    val traditionalChinese: Boolean = false,
+    /** 自动滚屏速度：0=关闭，1慢 2中 3快（仅滚动模式，0.20.6） */
+    val autoScrollSpeed: Int = 0,
+    /** 翻页动画：0=无动画 1=默认滑动（仅覆盖模式，0.20.6） */
+    val pageAnimation: Int = 1,
     /** 连续阅读休息提醒开关 */
     val restReminderEnabled: Boolean = false,
     /** 休息提醒间隔（分钟） */
@@ -93,6 +103,11 @@ class ReaderSettingsRepository(private val context: Context) {
         val CONTINUOUS = booleanPreferencesKey("continuous_scroll")
         val TTS_RATE = floatPreferencesKey("tts_rate")
         val BLUE_LIGHT = booleanPreferencesKey("blue_light_filter")
+        val BRIGHTNESS = floatPreferencesKey("screen_brightness")
+        val WARMTH = floatPreferencesKey("warmth")
+        val TRADITIONAL = booleanPreferencesKey("traditional_chinese")
+        val AUTO_SCROLL = intPreferencesKey("auto_scroll_speed")
+        val PAGE_ANIMATION = intPreferencesKey("page_animation")
         val REST_REMINDER = booleanPreferencesKey("rest_reminder_enabled")
         val REST_MINUTES = intPreferencesKey("rest_reminder_minutes")
         val SEG_MARKERS = booleanPreferencesKey("show_segment_markers")
@@ -121,6 +136,11 @@ class ReaderSettingsRepository(private val context: Context) {
             prefetchWifiOnly = this[Keys.PREFETCH_WIFI_ONLY] ?: defaults.prefetchWifiOnly,
             ttsRate = this[Keys.TTS_RATE] ?: defaults.ttsRate,
             blueLightFilter = this[Keys.BLUE_LIGHT] ?: defaults.blueLightFilter,
+            brightness = this[Keys.BRIGHTNESS] ?: defaults.brightness,
+            warmth = this[Keys.WARMTH] ?: defaults.warmth,
+            traditionalChinese = this[Keys.TRADITIONAL] ?: defaults.traditionalChinese,
+            autoScrollSpeed = this[Keys.AUTO_SCROLL] ?: defaults.autoScrollSpeed,
+            pageAnimation = this[Keys.PAGE_ANIMATION] ?: defaults.pageAnimation,
             restReminderEnabled = this[Keys.REST_REMINDER] ?: defaults.restReminderEnabled,
             restReminderMinutes = this[Keys.REST_MINUTES] ?: defaults.restReminderMinutes,
             showSegmentMarkers = this[Keys.SEG_MARKERS] ?: defaults.showSegmentMarkers,
@@ -161,6 +181,11 @@ class ReaderSettingsRepository(private val context: Context) {
                 ReaderSettings.MIN_TTS_RATE, ReaderSettings.MAX_TTS_RATE,
             )
             prefs[Keys.BLUE_LIGHT] = next.blueLightFilter
+            prefs[Keys.BRIGHTNESS] = next.brightness.coerceIn(-1f, 1f)
+            prefs[Keys.WARMTH] = next.warmth.coerceIn(0f, 1f)
+            prefs[Keys.TRADITIONAL] = next.traditionalChinese
+            prefs[Keys.AUTO_SCROLL] = next.autoScrollSpeed.coerceIn(0, 3)
+            prefs[Keys.PAGE_ANIMATION] = next.pageAnimation.coerceIn(0, 1)
             prefs[Keys.REST_REMINDER] = next.restReminderEnabled
             prefs[Keys.REST_MINUTES] = next.restReminderMinutes.coerceIn(5, 120)
             prefs[Keys.SEG_MARKERS] = next.showSegmentMarkers

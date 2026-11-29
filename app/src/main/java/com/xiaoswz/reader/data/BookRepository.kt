@@ -7,6 +7,7 @@ import com.xiaoswz.reader.data.api.XiaoswzApi
 import com.xiaoswz.reader.data.cache.BookMetaCache
 import com.xiaoswz.reader.data.cache.CatalogCache
 import com.xiaoswz.reader.data.cache.ChapterCacheManager
+import com.xiaoswz.reader.data.localbook.LocalBookStore
 import com.xiaoswz.reader.data.model.AuthorDto
 import com.xiaoswz.reader.data.model.BookDetailDto
 import com.xiaoswz.reader.data.model.BookDto
@@ -134,6 +135,12 @@ class BookRepository(
     }
 
     suspend fun getBookDetail(slug: String, forceRefresh: Boolean = false): Result<BookDetailDto> {
+        // 本地导入的书（lb_ 前缀）：直接读本地目录，不触网
+        if (LocalBookStore.isLocalBook(slug)) {
+            return LocalBookStore.getDetail(AppContext.app, slug)
+                ?.let { Result.success(it) }
+                ?: Result.failure(IllegalStateException("本地书不存在或已删除"))
+        }
         if (!forceRefresh) {
             detailCache[slug]?.let { return Result.success(it) }
             if (BookMetaCache.isFresh(slug)) {
@@ -160,6 +167,12 @@ class BookRepository(
      * 已缓存章节杀进程重进后断网仍可读取。
      */
     suspend fun getChapterContent(chapterId: String): Result<ChapterResult> {
+        // 本地导入的书：章节正文直接从文件读，不触网、不受缓存 TTL 影响
+        if (LocalBookStore.isLocalChapter(chapterId)) {
+            return LocalBookStore.getChapter(AppContext.app, chapterId)
+                ?.let { Result.success(ChapterResult(it, fromOfflineCache = true)) }
+                ?: Result.failure(IllegalStateException("本地章节不存在"))
+        }
         contentCache[chapterId]?.let { return Result.success(ChapterResult(it, false)) }
         // 修复：文件缓存读写（含 JSON 解析）改用 suspend 版本，内部切 Dispatchers.IO，不再阻塞主线程
         ChapterCacheManager.getSuspend(chapterId)?.let { return Result.success(ChapterResult(it, true)) }

@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.content.Context
+import android.widget.Toast
 import com.xiaoswz.reader.BuildConfig
 import com.xiaoswz.reader.data.model.BookDto
 import com.xiaoswz.reader.data.bookshelf.BookshelfRepository
@@ -73,6 +75,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.xiaoswz.reader.ui.theme.MetaIcons
+
+private const val KEY_LAST_FAIL_TOAST = "last_fail_toast_at"
+private const val FAIL_TOAST_INTERVAL_MS = 24L * 60 * 60 * 1000
 
 /**
  * 首页（0.8.2 由「书城」拆出）：保持整洁——只放欢迎 Hero + 热度轮播 + 浏览书库入口。
@@ -115,6 +120,20 @@ fun HomeScreen(
                 if (info != null) {
                     updateDialogAutoCheck = true
                     showUpdateDialog = true
+                }
+            }
+            .onFailure {
+                // 启动时的自动检查失败原先完全静默，用户只会觉得「一直没有更新」。
+                // 这里给一次性提示，但 24h 内最多一次，避免每次冷启动都打扰。
+                val prefs = context.getSharedPreferences("update_check", Context.MODE_PRIVATE)
+                val now = System.currentTimeMillis()
+                if (now - prefs.getLong(KEY_LAST_FAIL_TOAST, 0L) > FAIL_TOAST_INTERVAL_MS) {
+                    prefs.edit().putLong(KEY_LAST_FAIL_TOAST, now).apply()
+                    Toast.makeText(
+                        context,
+                        "检查更新失败：更新通道暂时不可达，可稍后在设置中重试",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
     }

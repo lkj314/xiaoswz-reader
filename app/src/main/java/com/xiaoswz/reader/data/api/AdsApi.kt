@@ -19,8 +19,4 @@ interface AdsApi {
     /** 点击上报 */
     @POST("api/ads/clicks")
     suspend fun reportClick(@Body body: AdClickBody): OkAck
-
-    /** 来源归因 */
-    @POST("api/attribution")
-    suspend fun reportAttribution(@Body body: AttributionBody): OkAck
 }

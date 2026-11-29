@@ -30,11 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiaoswz.reader.data.api.BadgeDto
+import com.xiaoswz.reader.data.stats.ReadingTimeTracker
 import com.xiaoswz.reader.ui.components.AppTopBar
 import com.xiaoswz.reader.ui.theme.GlassTokens
 import com.xiaoswz.reader.ui.theme.MetaIcons
@@ -46,8 +48,11 @@ fun ReadingStatsScreen(
     viewModel: ReadingStatsViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
 
-    LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(Unit) {
+        viewModel.load(ReadingTimeTracker.localTotalSeconds(context.applicationContext))
+    }
 
     Scaffold(
         topBar = { AppTopBar(title = "阅读成就", onBack = onBack, showLogo = false) },
@@ -99,7 +104,16 @@ fun ReadingStatsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MetricCard("${stats.streakDays}", "连续打卡(天)", Modifier.weight(1f))
                     MetricCard("${stats.days}", "累计打卡(天)", Modifier.weight(1f))
-                    MetricCard("${stats.totalMin / 60}h", "累计阅读", Modifier.weight(1f))
+                    MetricCard(formatReadingDuration(stats.totalMin), "累计阅读", Modifier.weight(1f))
+                }
+            }
+            if (state.offlineFallback) {
+                item {
+                    Text(
+                        text = "离线模式：仅显示本地累计时长，联网后自动同步",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlassTokens.SecondaryLabel,
+                    )
                 }
             }
             item {
@@ -157,3 +171,9 @@ private fun BadgeRow(badge: BadgeDto) {
         Text(if (badge.unlocked) "已解锁" else "未解锁", style = MaterialTheme.typography.labelSmall, color = if (badge.unlocked) GlassTokens.Mint else GlassTokens.TertiaryLabel)
     }
 }
+
+/** 3h20m 形式，避免「读了 40 分钟却显示 0h」 */
+private fun formatReadingDuration(totalMin: Int): String =
+    if (totalMin < 60) "${totalMin}m"
+    else if (totalMin % 60 == 0) "${totalMin / 60}h"
+    else "${totalMin / 60}h${totalMin % 60}m"

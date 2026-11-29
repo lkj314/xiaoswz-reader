@@ -4,7 +4,6 @@ import com.xiaoswz.reader.data.api.AdCreativeDto
 import com.xiaoswz.reader.data.api.AdClickBody
 import com.xiaoswz.reader.data.api.AdImpressionBody
 import com.xiaoswz.reader.data.api.AdResponse
-import com.xiaoswz.reader.data.api.AttributionBody
 import com.xiaoswz.reader.data.api.BackendClient
 import com.xiaoswz.reader.data.api.BookStatsResponse
 import com.xiaoswz.reader.data.api.BOOK_SOURCE_MAIN
@@ -155,10 +154,6 @@ object BackendRepository {
 
     suspend fun reportClick(impressionId: String?): Result<Unit> = runCatching {
         api.reportClick(AdClickBody(impressionId))
-    }
-
-    suspend fun reportAttribution(channel: String?, referrer: String? = null, campaign: String? = null): Result<Unit> = runCatching {
-        api.reportAttribution(AttributionBody(channel, referrer, campaign))
     }
 
     // ── 0.14.0 书籍角色互动 ──

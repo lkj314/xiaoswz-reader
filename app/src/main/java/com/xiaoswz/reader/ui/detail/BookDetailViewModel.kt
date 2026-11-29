@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.xiaoswz.reader.data.BookRepository
 import com.xiaoswz.reader.data.AppContext
 import com.xiaoswz.reader.data.backend.BackendRepository
+import com.xiaoswz.reader.data.download.DownloadManager
 import com.xiaoswz.reader.data.model.BookDetailDto
 import com.xiaoswz.reader.data.model.resolveCoverUrl
 import com.xiaoswz.reader.data.api.AdCreativeDto
@@ -217,23 +218,38 @@ class BookDetailViewModel(
         _uiState.update { it.copy(toast = null) }
     }
 
-    /** 整本离线下载：并发拉取全部章节正文落本地文件缓存，带进度回调（0.9.5） */
+    /** 整本离线下载：交给 DownloadManager 记账（进度可在下载中心查看/暂停/删除） */
     fun downloadWholeBook() {
         val detail = _uiState.value.detail ?: return
         val chapters = detail.chapters.orEmpty()
         if (chapters.isEmpty() || _uiState.value.isDownloading) return
+        val slug = detail.id ?: return
         _uiState.update {
             it.copy(isDownloading = true, downloadDone = 0, downloadTotal = chapters.size)
         }
+        DownloadManager.start(
+            slug = slug,
+            title = detail.name ?: slug,
+            coverUrl = detail.coverUrl,
+            chapters = chapters,
+            repository = repository,
+        )
+        // 进度以 DownloadManager 的账本为准（页面销毁后任务仍在跑）
         viewModelScope.launch {
-            repository.downloadWholeBook(chapters) { done, total ->
-                _uiState.update { it.copy(downloadDone = done, downloadTotal = total) }
-            }
-            _uiState.update {
-                it.copy(
-                    isDownloading = false,
-                    toast = "已离线缓存 ${chapters.size} 章，断网可读",
-                )
+            DownloadManager.records.collect { list ->
+                val r = list.firstOrNull { it.slug == slug } ?: return@collect
+                _uiState.update {
+                    it.copy(
+                        downloadDone = r.done,
+                        downloadTotal = r.total,
+                        isDownloading = r.status == DownloadManager.STATUS_RUNNING,
+                    )
+                }
+                if (r.status == DownloadManager.STATUS_DONE && r.total > 0) {
+                    _uiState.update { s ->
+                        if (s.toast == null) s.copy(toast = "已离线缓存 ${r.total} 章，断网可读") else s
+                    }
+                }
             }
         }
     }
