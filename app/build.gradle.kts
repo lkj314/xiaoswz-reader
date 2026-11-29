@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 116
-        versionName = "0.20.8" // 0.20.8·稳定性与包体版：① 正式发 R8 release 包（实测 14.4MB→3.2MB，同签名可原地升级，去 debuggable 与 compose ui-tooling）；② Room 移除 fallbackToDestructiveMigration + exportSchema，改 schema 不再清空书架；③ 删除「含 vercel.app 就改写更新地址」的破坏性迁移（会覆盖用户自填的后端通道）；④ 用户中心新增后端地址编辑 + /api/health 连接自测（此前 setBackendBaseUrl 无任何调用点，大陆用户无法绕开被污染域名）；⑤ proguard 补 Room 反射与堆栈行号保留规则。
+        versionCode = 117
+        versionName = "0.21.0" // 0.21.0·本地书生态：① 支持 EPUB 导入（EPUB2/3 容器→OPF→spine，正文转纯文本，跳过 nav 目录页，图片与 DRM 明确不支持）；② 导入入口合并为「导入本地书籍」，按扩展名/zip 魔数自动区分 TXT 与 EPUB；③ 落地首批 JVM 单元测试（11 个：EPUB 解析 5 + 编码探测/分章 6），把「导入成功但乱码/缺章」这类无 UI 反馈的回归钉住。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")
@@ -97,6 +97,11 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+}
+
+dependencies {
+    // 单元测试：只测纯 JVM 逻辑（EPUB 解析 / 编码探测 / 分章），不引 Robolectric
+    testImplementation(libs.junit)
 }
 
 // Room 导出 schema（0.20.8）：exportSchema=true 时必须给输出目录，

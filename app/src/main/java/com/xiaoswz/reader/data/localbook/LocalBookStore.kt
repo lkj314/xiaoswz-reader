@@ -55,10 +55,12 @@ object LocalBookStore {
         File(root(context), bookId).apply { mkdirs() }
 
     /**
-     * 由 SAF 的 Uri 导入 txt。
+     * 由 SAF 的 Uri 导入本地书籍（0.21.0 起支持 TXT + EPUB）。
+     * 类型判定：扩展名 .epub 或文件头是 ZIP 魔数 `PK\x03\x04`；否则按纯文本处理。
+     *
      * @return 新书的 bookId
      */
-    suspend fun importTxt(
+    suspend fun importFile(
         context: Context,
         uri: Uri,
         fallbackName: String? = null,
@@ -67,37 +69,72 @@ object LocalBookStore {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("无法读取文件")
             if (bytes.isEmpty()) error("文件为空")
-            val text = decodeText(bytes)
-            val rawTitle = (fallbackName ?: queryDisplayName(context, uri) ?: "本地书籍")
-                .substringBeforeLast('.')
-                .ifBlank { "本地书籍" }
+            val name = fallbackName ?: queryDisplayName(context, uri)
+            val baseName = (name ?: "本地书籍").substringBeforeLast('.').ifBlank { "本地书籍" }
 
-            val (chapterTitles, chapterBodies) = splitChapters(text)
-            if (chapterBodies.isEmpty()) error("没有解析到正文")
-
-            val bookId = PREFIX_BOOK + UUID.randomUUID().toString().take(8)
-            val dir = bookDir(context, bookId)
-            chapterBodies.forEachIndexed { i, body ->
-                File(dir, "c_$i.txt").writeText(body)
+            if (looksLikeEpub(name, bytes)) {
+                val book = EpubParser.parse(bytes)
+                persist(
+                    context = context,
+                    title = book.title?.takeIf { it.isNotBlank() } ?: baseName,
+                    author = book.author?.takeIf { it.isNotBlank() },
+                    chapters = book.chapters.map { it.title to it.text },
+                )
+            } else {
+                val text = decodeText(bytes)
+                val (titles, bodies) = splitChapters(text)
+                if (bodies.isEmpty()) error("没有解析到正文")
+                persist(context, baseName, null, titles.zip(bodies))
             }
-            val metas = chapterTitles.mapIndexed { i, t -> ChapterMeta(i, t) }
-            File(dir, "chapters.json").writeText(
-                json.encodeToString(ListSerializer(ChapterMeta.serializer()), metas),
-            )
-            File(dir, "meta.json").writeText(
-                json.encodeToString(
-                    LocalBookMeta.serializer(),
-                    LocalBookMeta(
-                        id = bookId,
-                        title = rawTitle,
-                        chapterCount = chapterBodies.size,
-                        importedAt = System.currentTimeMillis(),
-                        charCount = text.length,
-                    ),
-                ),
-            )
-            bookId
         }
+    }
+
+    /** 兼容 0.20.6 的旧调用点（TXT 专用入口，行为等同 importFile） */
+    suspend fun importTxt(
+        context: Context,
+        uri: Uri,
+        fallbackName: String? = null,
+    ): Result<String> = importFile(context, uri, fallbackName)
+
+    /** 落盘：章节正文 + 章节表 + 元信息。TXT 与 EPUB 共用同一条写入路径。 */
+    private fun persist(
+        context: Context,
+        title: String,
+        author: String?,
+        chapters: List<Pair<String, String>>,
+    ): String {
+        val bookId = PREFIX_BOOK + UUID.randomUUID().toString().take(8)
+        val dir = bookDir(context, bookId)
+        var chars = 0
+        chapters.forEachIndexed { i, (_, body) ->
+            File(dir, "c_$i.txt").writeText(body)
+            chars += body.length
+        }
+        val metas = chapters.mapIndexed { i, (chapterTitle, _) -> ChapterMeta(i, chapterTitle) }
+        File(dir, "chapters.json").writeText(
+            json.encodeToString(ListSerializer(ChapterMeta.serializer()), metas),
+        )
+        File(dir, "meta.json").writeText(
+            json.encodeToString(
+                LocalBookMeta.serializer(),
+                LocalBookMeta(
+                    id = bookId,
+                    title = title,
+                    author = author,
+                    chapterCount = chapters.size,
+                    importedAt = System.currentTimeMillis(),
+                    charCount = chars,
+                ),
+            ),
+        )
+        return bookId
+    }
+
+    private fun looksLikeEpub(name: String?, bytes: ByteArray): Boolean {
+        if (name?.endsWith(".epub", ignoreCase = true) == true) return true
+        return bytes.size > 4 &&
+            bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()
     }
 
     fun getMeta(context: Context, bookId: String): LocalBookMeta? {

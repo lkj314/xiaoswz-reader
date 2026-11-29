@@ -78,7 +78,7 @@ fun MeScreen(
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
             busy = "正在导入…"
-            val result = withContext(Dispatchers.IO) { LocalBookStore.importTxt(context, uri) }
+            val result = withContext(Dispatchers.IO) { LocalBookStore.importFile(context, uri) }
             result.onSuccess { bookId ->
                 val detail = withContext(Dispatchers.IO) { LocalBookStore.getDetail(context, bookId) }
                 val first = detail?.chapters?.firstOrNull()
@@ -193,9 +193,18 @@ fun MeScreen(
                     MenuGroup {
                         MenuItem(
                             icon = MetaIcons.Add,
-                            title = "导入本地 TXT",
-                            subtitle = "自动识别编码并分章",
-                            onClick = { txtLauncher.launch(arrayOf("text/plain", "text/*")) },
+                            title = "导入本地书籍",
+                            subtitle = "支持 TXT / EPUB，自动分章",
+                            onClick = {
+                                txtLauncher.launch(
+                                    arrayOf(
+                                        "text/plain",
+                                        "text/*",
+                                        "application/epub+zip",
+                                        "application/octet-stream",
+                                    ),
+                                )
+                            },
                         )
                         MenuItem(
                             icon = MetaIcons.Share,
