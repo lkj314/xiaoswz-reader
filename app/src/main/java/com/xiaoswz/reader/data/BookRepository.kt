@@ -34,9 +34,13 @@ data class ChapterResult(
  * 书籍数据仓库
  * 所有数据来自冲浪中文网公开 API（只读）
  */
-class BookRepository(
-    private val api: XiaoswzApi = ApiClient.api,
-) {
+class BookRepository {
+
+    /**
+     * 书源客户端动态取值：是否经独立后端代理要到 App 启动探测后才确定（0.22.2），
+     * 所以在构造时捕获实例会错过开关。
+     */
+    private val api: XiaoswzApi get() = ApiClient.api
 
     /**
      * 详情内存缓存：阅读器翻上一章/下一章需要目录数据，
@@ -128,7 +132,7 @@ class BookRepository(
         q: String?,
     ): Result<BookListResponse> {
         return runCatching {
-            api.getBooks(page = page, sort = sort, search = q).also { resp ->
+            ApiClient.call { it.getBooks(page = page, sort = sort, search = q) }.also { resp ->
                 if (page == 1 && q == null) CatalogCache.put(sort, resp)
             }
         }
@@ -152,7 +156,7 @@ class BookRepository(
             }
         }
         return runCatching {
-            api.getBookDetail(bookId = slug).also { detail ->
+            ApiClient.call { it.getBookDetail(bookId = slug) }.also { detail ->
                 detailCache[slug] = detail
                 BookMetaCache.put(slug, detail)
             }
@@ -191,7 +195,7 @@ class BookRepository(
             )
         }
         return runCatching {
-            val content = api.getChapterContent(chapterId = chapterId)
+            val content = ApiClient.call { it.getChapterContent(chapterId = chapterId) }
             contentCache[chapterId] = content
             ChapterCacheManager.putSuspend(content)
             content

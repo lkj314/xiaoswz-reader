@@ -36,7 +36,9 @@ data class ReaderSettings(
     /** 局域网更新服务器地址 */
     val updateServerUrl: String = BuildConfig.DEFAULT_UPDATE_SERVER,
     /** 后台预读：向后预取章数（0=关闭），默认 3 → 翻章几乎零等待 */
-    val prefetchNext: Int = 3,
+    // 0.22.2：默认从 3 降到 2。每开一章的请求数 = 正文 1 + 预取 next + prev，
+    // 3+1 时是 5 个，2+1 时是 4 个（降 20%）；书源按计算活跃时长计费，这一档改动零体验损失。
+    val prefetchNext: Int = 2,
     /** 后台预读：向前预取章数（0=关闭），默认 1 */
     val prefetchPrev: Int = 1,
     /** 滚动模式触底自动续读下一章（下一章已预读，切换无感） */

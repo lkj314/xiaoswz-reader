@@ -255,6 +255,9 @@ fun AppRoot() {
         progressConflicts = SyncRepository.consumeConflicts()
         // 补传离线期间累计的阅读时长（失败静默，待传项保留）
         ReadingTimeTracker.flush(context.applicationContext)
+        // 0.22.2：书源改走独立后端代理（CDN 缓存能挡掉大部分回源，省 Neon 额度）。
+        // 先探后端健康：探不通就保持直连主站，行为与 0.22.1 一致，不会更差。
+        runCatching { ApiClient.enableProxyIfReachable(appSettings.getBackendBaseUrl()) }
     }
     val themeMode by appSettings.themeModeFlow.collectAsState(initial = AppThemeMode.SYSTEM)
     // v2.1 改为浅色玻璃默认：SYSTEM 跟随改为强制浅色；用户仍可在设置中选择「深色」
