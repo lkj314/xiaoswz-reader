@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.xiaoswz.reader.BuildConfig
+import com.xiaoswz.reader.data.settings.AppSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -34,6 +35,16 @@ class UpdateManager(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    // 用户手动配置的后端地址：后端在 /lan-update 下同样分发 version.json + APK。
+    // 这条通道跟着「用户已验证可达的后端」走，是大陆网络下最可靠的兜底。
+    private val appSettings = AppSettingsRepository(context)
+
+    private suspend fun backendUpdateServer(): String? {
+        val base = appSettings.getBackendBaseUrl().trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) return null
+        return "$base/lan-update"
+    }
+
     /**
      * 国内网络环境复杂，raw.githubusercontent 与 jsDelivr 都可能被中间设备
      * 对 HTTP/2 连接发送 RST_STREAM。强制 HTTP/1.1 并拉长超时，可显著降低
@@ -47,8 +58,10 @@ class UpdateManager(private val context: Context) {
         .build()
 
     companion object {
-        // 更新通道候选（按优先级）：用户手填 > 硬编码 raw > jsDelivr CDN 镜像
-        // 任一通道可达即可完成检查+下载，避免 raw 国内偶发超时导致整段更新失败
+        // 内置更新通道候选（按优先级）：raw > jsDelivr CDN > Vercel 固定域名。
+        // 运行时候选顺序会在最前面插入「用户手填地址」与「用户手动配置的后端 /lan-update」，
+        // 因为这两条与用户当前网络强相关，比任何硬编码域名都更可能可达。
+        // 任一通道可达即可完成检查+下载，避免 raw 国内偶发超时导致整段更新失败。
         private val FALLBACK_SERVERS = listOf(
             BuildConfig.DEFAULT_UPDATE_SERVER,
             "https://cdn.jsdelivr.net/gh/lkj314/xiaoswz-reader@main/lan-update",
@@ -74,8 +87,11 @@ class UpdateManager(private val context: Context) {
     suspend fun check(serverUrl: String): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
             val userUrl = serverUrl.trim().trimEnd('/')
-            // 候选顺序：用户手填 -> 内置 fallback 通道（去重）
-            val candidates = linkedSetOf(userUrl).apply {
+            // 候选顺序：用户手填更新地址 -> 用户手动配置的后端 /lan-update -> 内置 fallback（去重）
+            // 后端已在 public/lan-update 下分发同一份清单，因此「后端可达」即「更新可达」。
+            val candidates = linkedSetOf<String>().apply {
+                if (userUrl.isNotBlank()) add(userUrl)
+                backendUpdateServer()?.let { add(it) }
                 addAll(FALLBACK_SERVERS)
             }
             val errors = mutableListOf<String>()
@@ -107,8 +123,9 @@ class UpdateManager(private val context: Context) {
             val userUrl = serverUrl.trim().trimEnd('/')
             // 下载通道候选：优先复用 check 命中的通道；否则用户手填 -> fallback（去重）
             val candidates = linkedSetOf<String>().apply {
-                add((lastCheckServer ?: userUrl).trim().trimEnd('/'))
-                add(userUrl)
+                lastCheckServer?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { add(it) }
+                if (userUrl.isNotBlank()) add(userUrl)
+                backendUpdateServer()?.let { add(it) }
                 addAll(FALLBACK_SERVERS)
             }
 
