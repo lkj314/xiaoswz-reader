@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 119
-        versionName = "0.22.0" // 0.22.0·听书与同步体验：① 听书新增「定时关闭」（15/30/60 分钟到点自动停）与「朗读范围」（只读本章 / 全书顺读）；② 断句从 ReaderScreen 抽到 tts/TtsTextSplitter（保留原文偏移，长句按逗号二次切、碎片并入前句）；③ 听书会话状态抽到 tts/TtsSession；④ 云同步发现「另一台设备读到别处」时启动提示一次，不再静默覆盖本机进度；⑤ 用例 23 → 36（新增断句 6 + 会话 7）。
+        versionCode = 120
+        versionName = "0.22.1" // 0.22.1·书源调用优化（为数据库额度省请求）：① 书源 GET 加 OkHttp 磁盘缓存（正文 7 天 / 详情 1 天 / 列表 10 分钟），翻回已读章节不再发请求；② 连续失败 3 次熔断 60 秒，本地快速失败，避免用户重试放大成 3~5 倍流量；③ 修复空 chapterId 请求（连续模式会把空 id 发出去，主站对空 id 也查一次库）；④ 失败原因分档显示（500/超时/DNS/404），不再只有「章节加载失败」；⑤ 用例 36 → 52。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

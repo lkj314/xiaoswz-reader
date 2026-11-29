@@ -60,9 +60,51 @@ object ApiClient {
             }
         }
 
+        // 0.22.1：磁盘缓存 + 缓存头改写。
+        // 主站是 serverless + Neon，每个请求都会唤醒数据库并按 CU-hour 计费，
+        // 章节正文又基本不变——不给它缓存等于每次翻回上一章都白烧一次额度。
+        val httpCache = okhttp3.Cache(
+            java.io.File(com.xiaoswz.reader.data.AppContext.app.cacheDir, "source_http"),
+            32L * 1024 * 1024,
+        )
+
+        // 网络拦截器：只在拿到 200 的 GET 响应上补 Cache-Control（主站自己没设）。
+        // 必须用 network interceptor，否则拿不到「即将写入缓存」的那份响应。
+        val cacheHeader = okhttp3.Interceptor { chain ->
+            val req = chain.request()
+            val resp = chain.proceed(req)
+            if (req.method == "GET" && resp.code == 200) {
+                resp.newBuilder()
+                    .header("Cache-Control", SourceCachePolicy.headerFor(req.url.toString()))
+                    .removeHeader("Pragma")
+                    .build()
+            } else {
+                resp
+            }
+        }
+
+        // 应用拦截器：允许使用过期缓存（离线/书源故障时，旧章节比报错有用）
+        val tolerateStale = okhttp3.Interceptor { chain ->
+            val req = chain.request()
+            // 仅章节正文允许吃过期缓存；列表/详情必须照常过期刷新，否则追更会停在旧数据
+            if (req.method != "GET" || !SourceCachePolicy.isContentRequest(req.url.toString())) {
+                return@Interceptor chain.proceed(req)
+            }
+            val withStale = req.newBuilder()
+                .header(
+                    "Cache-Control",
+                    "public, max-stale=${SourceCachePolicy.OFFLINE_STALE_SECONDS}",
+                )
+                .build()
+            chain.proceed(withStale)
+        }
+
         val client = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .cache(httpCache)
+            .addInterceptor(tolerateStale)
+            .addNetworkInterceptor(cacheHeader)
             .addInterceptor(logging)
             .build()
 

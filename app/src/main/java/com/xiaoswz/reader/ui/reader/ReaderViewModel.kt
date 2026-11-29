@@ -102,6 +102,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private val settingsRepo = ReaderSettingsRepository(application)
 
     private val _uiState = MutableStateFlow(ReaderUiState())
+
+    /** 最近一次章节加载失败的可读原因（连续模式用，0.22.1） */
+    private var lastLoadFailure: String? = null
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     /** 当前书 slug（从状态流读取，供标注持久化按书寻址） */
@@ -194,8 +197,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     loadSegmentComments(result.data.id ?: chapterId)
                 }
                 .onFailure { e ->
+                    lastLoadFailure = com.xiaoswz.reader.data.api.SourceError.describe(e)
                     _uiState.update {
-                        it.copy(isLoading = false, error = e.message ?: "章节加载失败")
+                        it.copy(isLoading = false, error = lastLoadFailure)
                     }
                 }
         }
@@ -231,7 +235,10 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                 // 立刻把下一章 append 进同一条滚动流，滚动即无缝
                 appendNextChapter()
             } ?: _uiState.update {
-                it.copy(isLoading = false, error = "章节加载失败")
+                it.copy(
+                    isLoading = false,
+                    error = lastLoadFailure ?: "章节加载失败",
+                )
             }
         }
     }
@@ -257,7 +264,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     fromOffline = res.fromOfflineCache,
                 )
             },
-            onFailure = { null },
+            onFailure = { e ->
+                // 连续模式此前只显示「章节加载失败」，把真实原因（500/超时/404）丢掉了
+                lastLoadFailure = com.xiaoswz.reader.data.api.SourceError.describe(e)
+                null
+            },
         )
     }
 

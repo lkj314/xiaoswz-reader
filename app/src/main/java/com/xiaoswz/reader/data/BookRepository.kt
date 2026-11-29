@@ -166,6 +166,9 @@ class BookRepository(
      * 章节正文三级缓存：内存 → 文件离线缓存 → 网络。
      * 已缓存章节杀进程重进后断网仍可读取。
      */
+    /** 书源熔断：连续失败后快速失败，避免用户狂点 + 预取把服务端打穿（0.22.1） */
+    private val sourceBreaker = com.xiaoswz.reader.data.api.SourceCircuitBreaker()
+
     suspend fun getChapterContent(chapterId: String): Result<ChapterResult> {
         // 本地导入的书：章节正文直接从文件读，不触网、不受缓存 TTL 影响
         if (LocalBookStore.isLocalChapter(chapterId)) {
@@ -173,14 +176,37 @@ class BookRepository(
                 ?.let { Result.success(ChapterResult(it, fromOfflineCache = true)) }
                 ?: Result.failure(IllegalStateException("本地章节不存在"))
         }
+        // 0.22.1：空 id 直接拒绝。此前连续模式的 appendNextChapter 会把空 id 发出去，
+        // 主站对空 id 同样走一次查库并返回 500 —— 等于白烧一次数据库唤醒。
+        if (chapterId.isBlank()) {
+            return Result.failure(IllegalArgumentException("章节ID为空"))
+        }
         contentCache[chapterId]?.let { return Result.success(ChapterResult(it, false)) }
         // 修复：文件缓存读写（含 JSON 解析）改用 suspend 版本，内部切 Dispatchers.IO，不再阻塞主线程
         ChapterCacheManager.getSuspend(chapterId)?.let { return Result.success(ChapterResult(it, true)) }
+        // 熔断打开时本地直接失败，不发请求：数据库恢复期最怕的就是流量放大
+        if (!sourceBreaker.canAttempt()) {
+            return Result.failure(
+                IllegalStateException("书源暂不可用，请稍后重试；已缓存/已下载的章节仍可阅读"),
+            )
+        }
         return runCatching {
             val content = api.getChapterContent(chapterId = chapterId)
             contentCache[chapterId] = content
             ChapterCacheManager.putSuspend(content)
             content
+        }.onFailure { e ->
+            // 0.22.1 诊断：章节失败此前被 Result 吞掉，线上只能看到「章节加载失败」四个字，
+            // 无法区分是 DNS 污染、TLS 失败还是服务端 500。这里把状态码与服务端响应体一起留下。
+            if (com.xiaoswz.reader.data.api.SourceError.isServerOrNetworkFailure(e)) {
+                sourceBreaker.onFailure()
+            }
+            val body = runCatching {
+                (e as? retrofit2.HttpException)?.response()?.errorBody()?.string()?.take(400)
+            }.getOrNull()
+            android.util.Log.e("ReaderLoad", "chapter=$chapterId 加载失败 body=$body", e)
+        }.onSuccess {
+            sourceBreaker.onSuccess()
         }.map { ChapterResult(it, false) }
     }
 
