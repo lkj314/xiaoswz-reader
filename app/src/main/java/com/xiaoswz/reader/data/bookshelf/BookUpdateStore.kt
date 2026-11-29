@@ -84,8 +84,15 @@ object BookUpdateStore {
      */
     fun getDelta(slug: String): Int? {
         ensure()
-        val latest = data.latest[slug] ?: return null
-        val known = data.known[slug] ?: return null
+        return computeDelta(data.latest[slug], data.known[slug])
+    }
+
+    /**
+     * 增量计算（纯函数，0.21.1 抽出以便单测）：
+     * 只有「最新 > 已知」才算有更新，否则返回 null——负数会被误读成"倒退了 N 章"。
+     */
+    internal fun computeDelta(latest: Int?, known: Int?): Int? {
+        if (latest == null || known == null) return null
         val d = latest - known
         return if (d > 0) d else null
     }

@@ -20,10 +20,15 @@ object TextConverter {
             // 长度变化会让标注偏移失效；宁可回退也不破坏痕迹
             if (converted != null && converted.length == text.length) return converted
         }
-        return fallback(text)
+        return toTraditionalByTable(text)
     }
 
-    private fun fallback(text: String): String {
+    /**
+     * 1:1 字表转换（Android 8/9 兜底，也是 ICU 长度不一致时的回退）。
+     * 标为 internal 以便单元测试：这是「标注偏移不能漂」的最后一道保险，
+     * 必须保证输出长度严格等于输入长度。
+     */
+    internal fun toTraditionalByTable(text: String): String {
         val sb = StringBuilder(text.length)
         for (ch in text) sb.append(MAP[ch] ?: ch)
         return sb.toString()

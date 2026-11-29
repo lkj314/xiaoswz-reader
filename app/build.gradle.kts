@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 117
-        versionName = "0.21.0" // 0.21.0·本地书生态：① 支持 EPUB 导入（EPUB2/3 容器→OPF→spine，正文转纯文本，跳过 nav 目录页，图片与 DRM 明确不支持）；② 导入入口合并为「导入本地书籍」，按扩展名/zip 魔数自动区分 TXT 与 EPUB；③ 落地首批 JVM 单元测试（11 个：EPUB 解析 5 + 编码探测/分章 6），把「导入成功但乱码/缺章」这类无 UI 反馈的回归钉住。
+        versionCode = 118
+        versionName = "0.21.1" // 0.21.1·首屏提速与测试扩充：① 后端 /api/home 与 /api/leaderboards/* 加 Edge 缓存（s-maxage=60 + SWR 600），首页不再每次冷启动；② 抽出三处纯函数（简繁字表、+N 章增量、备份条目名校验）并补 12 个单测，安卓用例从 11 → 23；③ 备份恢复的路径穿越校验由「只查 / 与 ..」收紧为纯文件名白名单。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

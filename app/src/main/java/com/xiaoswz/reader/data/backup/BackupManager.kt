@@ -84,8 +84,8 @@ object BackupManager {
                             }
                             name.startsWith(ANNO_PREFIX) && name.endsWith(".json") -> {
                                 val fileName = name.removePrefix(ANNO_PREFIX)
-                                // 防路径穿越：只允许纯文件名
-                                if (!fileName.contains('/') && !fileName.contains("..")) {
+                                // 防路径穿越：只允许纯文件名（0.21.1 抽成纯函数并加单测）
+                                if (isSafeEntryName(fileName)) {
                                     val dir = File(context.filesDir, "annotations").apply { mkdirs() }
                                     File(dir, fileName).writeBytes(zip.readBytes())
                                     annos++
@@ -210,4 +210,18 @@ object BackupManager {
             restReminderMinutes = o.optInt("restReminderMinutes", d.restReminderMinutes),
         )
     }
+}
+
+/**
+ * 备份条目名安全校验（0.21.1 抽成纯函数）。
+ *
+ * 恢复备份时 zip 里的条目名完全由文件提供，`annotations/../../databases/x` 这类名字
+ * 一旦被直接拼进 filesDir 就会写到应用私有目录之外（Zip Slip）。
+ * 规则：必须是**纯文件名**——不含路径分隔符、不含 `..`、非空。
+ */
+internal fun isSafeEntryName(fileName: String): Boolean {
+    if (fileName.isEmpty()) return false
+    if (fileName.contains('/') || fileName.contains('\\')) return false
+    if (fileName.contains("..")) return false
+    return fileName != "." && fileName != ".."
 }
