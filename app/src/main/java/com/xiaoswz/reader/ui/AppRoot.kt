@@ -73,6 +73,7 @@ import com.xiaoswz.reader.ui.detail.BookDetailScreen
 import com.xiaoswz.reader.ui.me.MeScreen
 import com.xiaoswz.reader.ui.annotation.AnnotationCenterScreen
 import com.xiaoswz.reader.ui.download.DownloadCenterScreen
+import com.xiaoswz.reader.ui.offline.OfflineLibraryScreen
 import com.xiaoswz.reader.ui.detail.CharacterDetailScreen
 import com.xiaoswz.reader.ui.creator.CreatorHubScreen
 import com.xiaoswz.reader.ui.creator.CharacterAdminScreen
@@ -130,6 +131,7 @@ object Routes {
     const val ME = "me"
     const val ANNOTATION_CENTER = "annotation-center"
     const val DOWNLOAD_CENTER = "download-center"
+    const val OFFLINE_LIBRARY = "offline-library" // 0.22.3 整库离线下载
 
     // slug 可能含中文，必须 URL 编码后再拼路由
     fun detail(slug: String) = "detail/${Uri.encode(slug)}"
@@ -452,6 +454,7 @@ private fun AppShell() {
                         onOpenStats = { navController.navigate(Routes.READING_STATS) },
                         onOpenAnnotations = { navController.navigate(Routes.ANNOTATION_CENTER) },
                         onOpenDownloads = { navController.navigate(Routes.DOWNLOAD_CENTER) },
+                        onOpenOfflineLibrary = { navController.navigate(Routes.OFFLINE_LIBRARY) },
                         onOpenBooklists = { navController.navigate(Routes.BOOKLISTS) },
                         onOpenPlugins = { navController.navigate(Routes.PLUGIN_PLAZA) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -484,6 +487,19 @@ private fun AppShell() {
                     popExitTransition = { PopExitTransitionX },
                 ) {
                     DownloadCenterScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenBook = { slug -> navController.navigate(Routes.detail(slug)) },
+                    )
+                }
+
+                composable(
+                    route = Routes.OFFLINE_LIBRARY,
+                    enterTransition = { EnterTransitionX },
+                    exitTransition = { ExitTransitionX },
+                    popEnterTransition = { PopEnterTransitionX },
+                    popExitTransition = { PopExitTransitionX },
+                ) {
+                    OfflineLibraryScreen(
                         onBack = { navController.popBackStack() },
                         onOpenBook = { slug -> navController.navigate(Routes.detail(slug)) },
                     )

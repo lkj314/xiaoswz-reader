@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "0.22.2" // 0.22.2·书源接缓存层：① 书源改走独立后端代理（/api/book-source、/api/books），响应由 CDN 缓存（正文 7 天/详情 1 天/列表 10 分钟），多人读同一章只回源一次；② 启动时先探后端 /api/health，探不通保持直连主站；③ 代理 5xx 自动回退直连（4xx 不回退）；④ 预取默认 3 → 2，每章请求 5 → 4。
+        versionCode = 122
+        versionName = "0.22.3" // 0.22.3·离线书库：我的 → 离线书库，一键把全库（5 本 2655 章）下载到本机；复用 ChapterCacheManager（7 天新鲜期/300MB LRU）与 downloadWholeBook（已缓存跳过、并发 3）；展示整库占用/每本覆盖度/数据截至时间；支持单本补齐与删除；不做后台自动同步。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

@@ -63,6 +63,7 @@ fun MeScreen(
     onOpenStats: () -> Unit,
     onOpenAnnotations: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenOfflineLibrary: () -> Unit,
     onOpenBooklists: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -191,6 +192,12 @@ fun MeScreen(
                 item { SectionLabel("本地与备份") }
                 item {
                     MenuGroup {
+                        MenuItem(
+                            icon = MetaIcons.Storage,
+                            title = "离线书库",
+                            subtitle = "整库下载到本机，之后阅读零请求",
+                            onClick = onOpenOfflineLibrary,
+                        )
                         MenuItem(
                             icon = MetaIcons.Add,
                             title = "导入本地书籍",
