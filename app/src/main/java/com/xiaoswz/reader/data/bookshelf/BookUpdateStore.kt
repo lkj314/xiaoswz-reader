@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 private data class UpdateStoreData(
     val known: Map<String, Int> = emptyMap(),
     val hasUpdate: Map<String, Boolean> = emptyMap(),
+    /** 0.20.7：检测到更新时记录的最新章节数，用来算「+N 章」 */
+    val latest: Map<String, Int> = emptyMap(),
 )
 
 object BookUpdateStore {
@@ -63,17 +65,39 @@ object BookUpdateStore {
         return data.hasUpdate[slug] ?: false
     }
 
-    /** 记录当前已知章节数（加入书架 / 打开书籍时调用） */
+   /** 记录当前已知章节数（加入书架 / 打开书籍时调用） */
     fun setKnown(slug: String, count: Int) {
         ensure()
         data = data.copy(known = data.known + (slug to count))
         persist()
     }
 
-    /** 标记有更新（详情页检测到服务端章节数 > 已知时） */
-    fun markUpdated(slug: String) {
+    /** 最近一次检测到的服务端章节数（可能为 null，从未检测过） */
+    fun getLatest(slug: String): Int? {
         ensure()
-        data = data.copy(hasUpdate = data.hasUpdate + (slug to true))
+        return data.latest[slug]
+    }
+
+    /**
+     * 自上次阅读以来新增的章节数。
+     * 只有「检测到更新且知道两端章节数」时才返回正数，否则 null（首页据此决定是否显示「+N 章」）。
+     */
+    fun getDelta(slug: String): Int? {
+        ensure()
+        val latest = data.latest[slug] ?: return null
+        val known = data.known[slug] ?: return null
+        val d = latest - known
+        return if (d > 0) d else null
+    }
+
+    /** 标记有更新（详情页检测到服务端章节数 > 已知时）；latestCount 用于算增量 */
+    fun markUpdated(slug: String, latestCount: Int = 0) {
+        ensure()
+        val known = data.known[slug] ?: 0
+        data = data.copy(
+            hasUpdate = data.hasUpdate + (slug to true),
+            latest = if (latestCount > known) data.latest + (slug to latestCount) else data.latest,
+        )
         persist()
     }
 
@@ -83,6 +107,7 @@ object BookUpdateStore {
         data = data.copy(
             hasUpdate = data.hasUpdate + (slug to false),
             known = data.known + (slug to currentCount),
+            latest = data.latest + (slug to currentCount),
         )
         persist()
     }

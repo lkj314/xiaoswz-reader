@@ -330,6 +330,8 @@ private fun AppShell() {
                     HomeScreen(
                         onBookClick = { slug -> navController.navigate(Routes.detail(slug)) },
                         onBrowseLibrary = { navController.navigate(Routes.BOOKLIBRARY) },
+                        onOpenShelf = { navController.navigateTopLevel(Routes.BOOKSHELF) },
+                        onBooklistClick = { id -> navController.navigate(Routes.booklist(id)) },
                     )
                 }
 

@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 114
-        versionName = "0.20.6" // 0.20.6·可用性大版本：标注中心（书签/划线/笔记回看·跳转·改备注·删除·导出 Markdown）、阅读计时闭环（前台可见才计·本地累积+联网补传·统计页真实增长）、听书前台服务（锁屏连续朗读+通知栏控上下章）、下载中心（进度/暂停继续/按书删除/占用统计）、本地 TXT 导入（编码探测+自动分章）、简繁显示（1:1 不破坏标注偏移）、自动滚屏三档、独立亮度与暖色、翻页动画可选、底栏 7→5 收敛、本地备份恢复、更新失败不再静默且通道接入用户后端。
+        versionCode = 115
+        versionName = "0.20.7" // 0.20.7·首页重排：去掉欢迎 Hero 与自动轮播，首屏改为「继续阅读 + 追更（+N 章）」；新增本周主推 1 大 2 小拼贴、热度/月票/新书三榜 Tabs、公告条、精选书单横滑、书库入口重绘；HomeViewModel 五路数据并行 + 缓存兜底；BookUpdateStore 记录最新章节数支持增量；SectionHeader 动作改文字链修 MetaButton 塌陷。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

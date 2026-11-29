@@ -168,7 +168,7 @@ fun BookDetailScreen(
         val d = state.detail ?: return@LaunchedEffect
         val known = BookUpdateStore.getKnown(slug)
         if (known != null && (d.chapterCount ?: 0) > known) {
-            BookUpdateStore.markUpdated(slug)
+            BookUpdateStore.markUpdated(slug, d.chapterCount ?: 0)
         }
         hasUpdate = BookUpdateStore.getHasUpdate(slug)
     }
