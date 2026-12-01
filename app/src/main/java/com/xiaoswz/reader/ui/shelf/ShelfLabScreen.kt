@@ -1,9 +1,9 @@
 package com.xiaoswz.reader.ui.shelf
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,56 +28,84 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Canvas
 import com.xiaoswz.reader.ui.components.AppTopBar
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 立体书架样张（0.22.4 · 实验路由 shelf-lab）。
+ * 立体书架样张（0.22.5 · 实验路由 shelf-lab）。
  *
- * 参考「轻小说文库 Flutter 客户端」（mikufoxxx/Wenku8_Flutter, GPL-2.0）的**视觉思路**，
- * 代码为独立重写，未复制其实现：
+ * 几何与排版参数直接沿用 Wenku8_Flutter（GPL-2.0）的方案，见根目录 NOTICE.md：
+ *   · 统一深度向量 depthX=0.66 / depthY=-0.30；
+ *   · 书脊 spine = clamp(视口宽×0.043, 14, 18)，步距 pitch = spine + 11 —— **书是紧贴成墙的**；
+ *   · 书页深度 cover = clamp(视口宽×0.32, 100, 128)，书体高 = (cover-20)×166/118+54；
+ *   · 弧形排布 railY(d) = d×2.5 + d²×0.45；
+ *   · 聚焦书本按 origin(cover, height, weight) 被"抽出"并抬起，露出封面。
  *
- *   1. 全局统一的「深度向量」——每 1 单位封面宽度向里走 (depthX, depthY)；
- *   2. 一本书 = 三个面：封面（前）、书脊（左）、顶面（上），三面用不同渐变区分明暗；
- *   3. 书厚与间距都由封面宽度推导，保证不同尺寸下比例一致；
- *   4. 滚动驱动一个连续的 focus 浮点值，各书按与 focus 的距离做轻微上浮/缩放（弧形书架感）；
- *   5. 拖动结束后吸附到最近一格，模拟"拨书"。
- *
- * 这里只做静态样张：不做入场动画、不做真实封面加载，目的是先在手机上确认
- * **观感与帧率**是否值得铺开。
+ * 上一版（0.22.4）错在把 pitch 做成了 ~180dp，书变成一排孤立薄板，书架密度和纵深都没了；
+ * 这一版回到"书脊紧贴 + 只露出顶面 + 聚焦本抽出"的原生书架观感。
  */
 
-/** 书籍几何参数（单位：dp），按封面宽度推导 */
 private object ShelfGeometry {
-    /** 深度向量：每 1dp 封面宽度，向"里"走 (dx, dy) */
-    const val DEPTH_X = 0.48f
-    const val DEPTH_Y = -0.20f
+    const val DEPTH_X = 0.66f
+    const val DEPTH_Y = -0.30f
+    const val ROW_STEP = 2.5f
+    const val MAX_VIEWPORT_WIDTH = 520f
 
-    const val COVER_WIDTH = 110f
-    const val GAP = 10f
+    /** 书脊厚度（dp） */
+    fun spineFor(viewportWidth: Float): Float =
+        (viewportWidth * 0.043f).coerceIn(14f, 18f)
 
-    /** 书脊厚度：封面宽度的 10%，钳在 8~16 */
-    fun spineFor(coverWidth: Float): Float = (coverWidth * 0.10f).coerceIn(8f, 16f)
+    /** 相邻书步距（dp）：书脊 + 11 —— 比书脊略宽，正好贴紧 */
+    fun pitchFor(viewportWidth: Float): Float = spineFor(viewportWidth) + 11f
 
-    /** 相邻两书的水平步距 */
-    fun pitchFor(coverWidth: Float): Float = spineFor(coverWidth) + coverWidth * DEPTH_X + GAP
+    /** 书页深度（dp） */
+    fun coverFor(viewportWidth: Float): Float =
+        (viewportWidth * 0.32f).coerceIn(100f, 128f)
 
-    /** 书本高度 = 封面宽 × 1.42（常见 32 开比例） */
-    fun heightFor(coverWidth: Float): Float = coverWidth * 1.42f
+    /** 书体高度（dp） */
+    fun bodyHeight(cover: Float): Float = (cover - 20f) * 166f / 118f + 54f
+
+    /** 单本水平足迹 */
+    fun footprint(spine: Float, cover: Float): Float = spine + cover * DEPTH_X
+
+    /** 抽出距离 */
+    fun pullDistance(cover: Float): Float = cover * 0.84f
+
+    /** 基线：书顶相对场景顶部的 y */
+    fun baseY(cover: Float, height: Float): Float =
+        -cover * DEPTH_Y + height * 0.60f + 12f
+
+    /** 弧形：离焦点越远，书越往下沉 */
+    fun railY(distance: Float): Float {
+        val d = distance.coerceIn(-7f, 7f)
+        return d * ROW_STEP + d * d * 0.45f
+    }
+
+    /** 聚焦书本的抽出位移：weight 越大越向左前、越向上抬 */
+    fun origin(cover: Float, height: Float, weight: Float): Offset {
+        val pull = pullDistance(cover) * weight * (1.24f - 0.24f * weight)
+        val lift = weight * weight * (3f - 2f * weight)
+        return Offset(
+            -pull * DEPTH_X,
+            // 原公式的 lift 系数在整屏尺度上会把书抬离书架约 90dp（像飞起来），
+            // 这里压到 0.10：被选中的书应当向前滑出，而不是悬浮。
+            baseY(cover, height) - pull * DEPTH_Y - height * 0.10f * lift,
+        )
+    }
 }
 
-/** 样张数据：颜色 + 书名（真实接入时换成封面图） */
-private data class LabBook(val title: String, val base: Color, val subtitle: String)
+private data class LabBook(val title: String, val volume: String, val base: Color)
 
 private val LAB_BOOKS = listOf(
-    LabBook("抢救民国", Color(0xFF3E5C76), "第一卷 · 沉睡"),
-    LabBook("长夜将明", Color(0xFF6B4E71), "第二卷 · 破晓"),
-    LabBook("潮汐纪年", Color(0xFF2F6D63), "第一卷 · 涨潮"),
-    LabBook("孤舟渡口", Color(0xFF8A5A44), "第三卷 · 归岸"),
-    LabBook("星屑手记", Color(0xFF4A4E8C), "番外 · 星落"),
+    LabBook("抢救民国", "卷一", Color(0xFF3E5C76)),
+    LabBook("长夜将明", "卷二", Color(0xFF6B4E71)),
+    LabBook("潮汐纪年", "卷一", Color(0xFF2F6D63)),
+    LabBook("孤舟渡口", "卷三", Color(0xFF8A5A44)),
+    LabBook("星屑手记", "番外", Color(0xFF4A4E8C)),
+    LabBook("雾港来信", "卷二", Color(0xFF5A6B4F)),
 )
 
 @Composable
@@ -87,22 +115,13 @@ fun ShelfLabScreen(onBack: () -> Unit) {
     val measurer = rememberTextMeasurer()
 
     Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "立体书架 · 样张",
-                onBack = onBack,
-                showLogo = false,
-            )
-        },
-        containerColor = Color(0xFFF7F4EE), // 奶白，参考原项目"奶白玻璃"基调
+        topBar = { AppTopBar(title = "立体书架 · 样张", onBack = onBack, showLogo = false) },
+        containerColor = Color(0xFFF6F2EA),
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val currentIndex = focus.value.roundToInt().coerceIn(0, LAB_BOOKS.lastIndex)
             Text(
-                "拖动书架试试 · 共 ${LAB_BOOKS.size} 本（样张数据）",
+                "拖动书架 · 当前《${LAB_BOOKS[currentIndex].title}》（共 ${LAB_BOOKS.size} 本 · 样张数据）",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF8A8378),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -115,134 +134,88 @@ fun ShelfLabScreen(onBack: () -> Unit) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
                                 scope.launch {
-                                    focus.animateTo(
-                                        targetValue = focus.value.roundToInt().toFloat(),
-                                        animationSpec = tween(260),
-                                    )
+                                    focus.animateTo(focus.value.roundToInt().toFloat(), tween(240))
                                 }
                             },
                         ) { change, dragAmount ->
                             change.consume()
-                            val pitchPx = ShelfGeometry.pitchFor(ShelfGeometry.COVER_WIDTH) * density
+                            val pitchPx = ShelfGeometry.pitchFor(
+                                min(size.width / density, ShelfGeometry.MAX_VIEWPORT_WIDTH),
+                            ) * density
                             scope.launch { focus.snapTo(focus.value - dragAmount / pitchPx) }
                         }
                     },
             ) {
-                drawShelf(focus = focus.value, measurer = measurer)
+                drawShelf(focus.value, measurer)
             }
         }
     }
 }
 
-/**
- * 绘制整排书。
- * focus 为连续值：0 表示第 1 本居中，1.4 表示第 2 本偏右 40%。
- */
 private fun DrawScope.drawShelf(focus: Float, measurer: TextMeasurer) {
-    val density = this.density
-    val cover = ShelfGeometry.COVER_WIDTH * density
-    val spine = ShelfGeometry.spineFor(ShelfGeometry.COVER_WIDTH) * density
-    val height = ShelfGeometry.heightFor(ShelfGeometry.COVER_WIDTH) * density
-    val pitch = ShelfGeometry.pitchFor(ShelfGeometry.COVER_WIDTH) * density
-    val dx = ShelfGeometry.DEPTH_X
-    val dy = ShelfGeometry.DEPTH_Y
+    val d = density
+    val viewportDp = (size.width / d).coerceAtMost(ShelfGeometry.MAX_VIEWPORT_WIDTH)
+    val spineDp = ShelfGeometry.spineFor(viewportDp)
+    val coverDp = ShelfGeometry.coverFor(viewportDp)
+    val heightDp = ShelfGeometry.bodyHeight(coverDp)
+    val spine = spineDp * d
+    val pitch = ShelfGeometry.pitchFor(viewportDp) * d
+    val cover = coverDp * d
+    val height = heightDp * d
+    val foot = ShelfGeometry.footprint(spineDp, coverDp) * d
+    val startX = size.width / 2f - foot / 2f
 
-    val centerY = size.height * 0.52f
-    val centerX = size.width * 0.5f
-    // 让 focus 对应的那本居中
-    val startX = centerX - cover * dx * 0.5f
-
-    // 地板：一条柔和渐变，给"架子"一点支撑感
-    val floorTop = centerY + height * 0.5f
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0x00000000), Color(0x14000000)),
-            startY = floorTop,
-            endY = floorTop + size.height * 0.22f,
-        ),
-        topLeft = Offset(0f, floorTop),
-        size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.22f),
+    // 远→近：先画两侧，最后画被抽出的焦点本，保证遮挡正确
+    val order = LAB_BOOKS.indices.sortedWith(
+        compareBy({ if (abs(it - focus) < 0.5f) 1 else 0 }, { it }),
     )
 
-    // 书架托板：一条薄横板，给"书立着"提供支撑感（否则整排书会像漂浮）
-    val plankHeight = 10f * density
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFFE8E2D6), Color(0xFFD9D2C4)),
-            startY = floorTop,
-            endY = floorTop + plankHeight,
-        ),
-        topLeft = Offset(0f, floorTop),
-        size = androidx.compose.ui.geometry.Size(size.width, plankHeight),
-    )
-    drawRect(
-        color = Color(0x12000000),
-        topLeft = Offset(0f, floorTop + plankHeight),
-        size = androidx.compose.ui.geometry.Size(size.width, 4f * density),
-    )
-
-    // 从远到近绘制，保证近处遮挡远处
-    val order = LAB_BOOKS.indices.sortedByDescending { abs(it - focus) }
     for (i in order) {
-        val d = i - focus
-        if (abs(d) > 4.2f) continue
-        val book = LAB_BOOKS[i]
-
-        // 弧形：离焦点越远，越往上"抬"并略微缩小
-        val lift = -(d * d) * 3.2f * density
-        val scale = (1f - abs(d) * 0.035f).coerceIn(0.86f, 1f)
-
-        val ox = startX + d * pitch
-        val oy = centerY + lift
-        drawBook(
-            book = book,
-            originX = ox,
-            originY = oy,
-            cover = cover * scale,
-            spine = spine * scale,
-            height = height * scale,
-            depthX = dx,
-            depthY = dy,
-            measurer = measurer,
-        )
+        val dist = i - focus
+        if (abs(dist) > 6.2f) continue
+        val weight = (1f - abs(dist)).coerceIn(0f, 1f)
+        val origin = ShelfGeometry.origin(coverDp, heightDp, weight)
+        val x = startX + dist * pitch + origin.x * d
+        val y = ShelfGeometry.railY(dist) * d + origin.y * d
+        drawBook(LAB_BOOKS[i], x, y, spine, cover, height, weight, measurer)
     }
 }
 
 /**
- * 画一本书：顶面 → 书脊 → 封面 → 高光。
- * 三个面的顶点全部由同一个深度向量推导，所以整屏透视始终一致。
+ * 画一本书（书脊朝前、封面向后右延伸）：
+ *   地面影 → 顶面 → 书脊 → 封面 → 文字
  */
 private fun DrawScope.drawBook(
     book: LabBook,
-    originX: Float,
-    originY: Float,
-    cover: Float,
+    ox: Float,
+    oy: Float,
     spine: Float,
+    cover: Float,
     height: Float,
-    depthX: Float,
-    depthY: Float,
+    weight: Float,
     measurer: TextMeasurer,
 ) {
-    val topY = originY - height * 0.5f
-    val bottomY = originY + height * 0.5f
+    val dx = ShelfGeometry.DEPTH_X
+    val dy = ShelfGeometry.DEPTH_Y
 
-    // 关键三点：书脊前沿、封面后沿
-    val spineFrontTop = Offset(originX, topY)
-    val spineBackTop = Offset(originX + spine, topY + spine * 0.10f)
-    val coverBackTop = Offset(spineBackTop.x + cover * depthX, spineBackTop.y + cover * depthY)
+    val spineTop = Offset(ox, oy)
+    val spineBackTop = Offset(ox + spine, oy + spine * 0.10f)
+    val coverBackTop = Offset(spineBackTop.x + cover * dx, spineBackTop.y + cover * dy)
     val coverBackBottom = Offset(coverBackTop.x, coverBackTop.y + height)
 
-    // 地面投影：贴在书底（否则会像书浮在空中），宽度跟足迹一致
-    val footprint = cover * depthX + spine
-    drawOval(
-        color = Color(0x1E000000),
-        topLeft = Offset(originX + footprint * 0.08f, bottomY - height * 0.015f),
-        size = androidx.compose.ui.geometry.Size(footprint * 0.92f, height * 0.055f),
-    )
+    // ① 地面影：沿深度方向的平行四边形，像书压在架上
+    val shadowPath = Path().apply {
+        moveTo(spineTop.x, spineTop.y + height)
+        lineTo(spineBackTop.x, spineBackTop.y + height)
+        lineTo(coverBackBottom.x, coverBackBottom.y)
+        lineTo(coverBackBottom.x - spine, coverBackBottom.y - spine * 0.10f)
+        close()
+    }
+    drawPath(shadowPath, Color(0x14000000))
 
-    // ① 顶面：书脊顶边 → 封面顶边
+    // ② 顶面（书页切口）：最亮
     val topPath = Path().apply {
-        moveTo(spineFrontTop.x, spineFrontTop.y)
+        moveTo(spineTop.x, spineTop.y)
         lineTo(spineBackTop.x, spineBackTop.y)
         lineTo(coverBackTop.x, coverBackTop.y)
         lineTo(coverBackTop.x - spine, coverBackTop.y - spine * 0.10f)
@@ -251,45 +224,30 @@ private fun DrawScope.drawBook(
     drawPath(
         path = topPath,
         brush = Brush.linearGradient(
-            colors = listOf(book.base.lighten(0.34f), book.base.lighten(0.12f)),
-            start = spineFrontTop,
+            colors = listOf(book.base.lighten(0.42f), book.base.lighten(0.22f)),
+            start = spineTop,
             end = coverBackTop,
         ),
     )
 
-    // ② 书脊：左侧窄面，最暗
+    // ③ 书脊：最暗，是"书墙"的主体
     val spinePath = Path().apply {
-        moveTo(spineFrontTop.x, spineFrontTop.y)
+        moveTo(spineTop.x, spineTop.y)
         lineTo(spineBackTop.x, spineBackTop.y)
         lineTo(spineBackTop.x, spineBackTop.y + height)
-        lineTo(spineFrontTop.x, spineFrontTop.y + height)
+        lineTo(spineTop.x, spineTop.y + height)
         close()
     }
     drawPath(
         path = spinePath,
         brush = Brush.horizontalGradient(
-            colors = listOf(book.base.darken(0.34f), book.base.darken(0.16f)),
-            startX = spineFrontTop.x,
+            colors = listOf(book.base.darken(0.18f), book.base.darken(0.44f)),
+            startX = spineTop.x,
             endX = spineBackTop.x,
         ),
     )
 
-    // 书脊竖排书名
-    val spineText = measurer.measure(
-        text = book.title,
-        style = TextStyle(fontSize = (spine * 0.62f / density).sp, color = Color(0xFFF3EFE6)),
-    )
-    rotate(degrees = 90f, pivot = Offset(originX + spine * 0.5f, topY + height * 0.5f)) {
-        drawText(
-            textLayoutResult = spineText,
-            topLeft = Offset(
-                originX + spine * 0.5f - spineText.size.width * 0.5f,
-                topY + height * 0.5f - spineText.size.height * 0.5f,
-            ),
-        )
-    }
-
-    // ③ 封面：最亮，带高光条
+    // ④ 封面：平时大多被右邻遮住，抽出后才露出来
     val coverPath = Path().apply {
         moveTo(spineBackTop.x, spineBackTop.y)
         lineTo(coverBackTop.x, coverBackTop.y)
@@ -300,35 +258,54 @@ private fun DrawScope.drawBook(
     drawPath(
         path = coverPath,
         brush = Brush.linearGradient(
-            colors = listOf(book.base.lighten(0.10f), book.base.darken(0.10f)),
+            colors = listOf(book.base.lighten(0.16f), book.base.darken(0.16f)),
             start = spineBackTop,
             end = coverBackBottom,
         ),
     )
 
-    // 封面上的书名与卷次（贴在斜面上：用同样的深度向量偏移）
-    fun onCover(u: Float, v: Float): Offset = Offset(
-        spineBackTop.x + u * cover * depthX,
-        spineBackTop.y + u * cover * depthY + v * height,
-    )
-    val titleLayout = measurer.measure(
-        text = book.title,
-        style = TextStyle(fontSize = (cover * 0.13f / density).sp, color = Color(0xFFFBF8F1)),
-    )
-    drawText(titleLayout, topLeft = onCover(0.16f, 0.16f))
-    val subLayout = measurer.measure(
-        text = book.subtitle,
-        style = TextStyle(fontSize = (cover * 0.062f / density).sp, color = Color(0xCCFBF8F1)),
-    )
-    drawText(subLayout, topLeft = onCover(0.16f, 0.30f))
+    // ⑤ 书脊竖排书名（书墙上唯一常驻的文字）
+    val spineFontSp = (spine * 0.52f / density).sp
+    if (spineFontSp.value >= 5f) {
+        val layout = measurer.measure(
+            text = book.title,
+            style = TextStyle(fontSize = spineFontSp, color = Color(0xFFF6F1E4)),
+            maxLines = 1,
+        )
+        rotate(90f, Offset(ox + spine * 0.5f, oy + height * 0.5f)) {
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(
+                    ox + spine * 0.5f - layout.size.width * 0.5f,
+                    oy + height * 0.5f - layout.size.height * 0.5f,
+                ),
+            )
+        }
+    }
 
-    // ④ 封面左缘高光：一条细线，模拟纸张/覆膜反光
-    drawLine(
-        color = Color(0x40FFFFFF),
-        start = Offset(spineBackTop.x + 1.5f, spineBackTop.y + 2f),
-        end = Offset(spineBackTop.x + 1.5f, spineBackTop.y + height - 2f),
-        strokeWidth = 1.5f * density,
-    )
+    // ⑥ 抽出时在封面写书名与卷次
+    if (weight > 0.55f) {
+        fun onCover(u: Float, v: Float) = Offset(
+            spineBackTop.x + u * cover * dx,
+            spineBackTop.y + u * cover * dy + v * height,
+        )
+        val titleLayout = measurer.measure(
+            text = book.title,
+            style = TextStyle(fontSize = (cover * 0.13f / density).sp, color = Color(0xFFFBF8F1)),
+        )
+        drawText(titleLayout, topLeft = onCover(0.14f, 0.18f))
+        val volLayout = measurer.measure(
+            text = book.volume,
+            style = TextStyle(fontSize = (cover * 0.068f / density).sp, color = Color(0xCCFBF8F1)),
+        )
+        drawText(volLayout, topLeft = onCover(0.14f, 0.32f))
+        drawLine(
+            color = Color(0x3DFFFFFF),
+            start = Offset(spineBackTop.x + 1.2f, spineBackTop.y + 2f),
+            end = Offset(spineBackTop.x + 1.2f, spineBackTop.y + height - 2f),
+            strokeWidth = 1.4f * density,
+        )
+    }
 }
 
 private fun Color.lighten(amount: Float): Color = Color(

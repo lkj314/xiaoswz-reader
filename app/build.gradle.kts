@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 123
-        versionName = "0.22.4" // 0.22.4·立体书架样张（实验）：新增 Routes.SHELF_LAB 与 ShelfLabScreen，用统一的深度向量把每本书自绘成「封面+书脊+顶面」三面体，拖动驱动连续 focus、松手吸附；入口在 我的 → 本地与备份 →「立体书架（样张）」。仅预览观感与帧率，不影响现有书架。
+        versionCode = 124
+        versionName = "0.22.5" // 0.22.5·立体书架对齐原版：改用 Wenku8_Flutter 几何参数（depthX .66/depthY -.30、书脊=视口宽*.043 钳 14~18、步距=书脊+11、书页深度=视口宽*.32 钳 100~128、railY(d)=d*2.5+d²*.45），书脊紧贴成墙、选出本向前滑出；lift 0.60→0.10 修正悬空。项目按 GPL-2.0 发布（LICENSE + NOTICE.md）。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")
