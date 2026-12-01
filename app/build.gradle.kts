@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 124
-        versionName = "0.22.5" // 0.22.5·立体书架对齐原版：改用 Wenku8_Flutter 几何参数（depthX .66/depthY -.30、书脊=视口宽*.043 钳 14~18、步距=书脊+11、书页深度=视口宽*.32 钳 100~128、railY(d)=d*2.5+d²*.45），书脊紧贴成墙、选出本向前滑出；lift 0.60→0.10 修正悬空。项目按 GPL-2.0 发布（LICENSE + NOTICE.md）。
+        versionCode = 125
+        versionName = "0.23.0" // 0.23.0·立体书架正式版：书架页由封面网格改为 3D 书墙（ShelfGeometry 抽出共用、ShelfBookRow 接入真实封面：http 走 Coil、data: 自行解码，setPolyToPoly 把位图贴到斜面）；点非焦点本先选中、点焦点本进详情、长按管理（继续阅读/详情/改状态/移出）。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

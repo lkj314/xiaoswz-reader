@@ -64,7 +64,6 @@ fun MeScreen(
     onOpenAnnotations: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenOfflineLibrary: () -> Unit,
-    onOpenShelfLab: () -> Unit,
     onOpenBooklists: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -193,12 +192,6 @@ fun MeScreen(
                 item { SectionLabel("本地与备份") }
                 item {
                     MenuGroup {
-                        MenuItem(
-                            icon = MetaIcons.MenuBook,
-                            title = "立体书架（样张）",
-                            subtitle = "3D 书脊展示效果预览",
-                            onClick = onOpenShelfLab,
-                        )
                         MenuItem(
                             icon = MetaIcons.Storage,
                             title = "离线书库",
