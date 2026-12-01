@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -73,6 +75,34 @@ fun ShelfBookRow(
     val focus = remember { Animatable(initialIndex.coerceIn(0, (books.size - 1).coerceAtLeast(0)).toFloat()) }
     val covers = remember { mutableStateMapOf<String, ImageBitmap>() }
 
+    // 选中本用 slug 记账，而不是下标：
+    // 书架按 lastReadAt 排序，读完一本书回来顺序就变了；筛选切换还会让列表变短。
+    // 只记下标的后果是「焦点跳到别的书」或「列表变短后整排空白」。
+    // rememberSaveable：进详情再返回时，书架不该跳回第一本
+    var selectedSlug by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(books.getOrNull(initialIndex)?.slug)
+    }
+
+    fun select(index: Int) {
+        val safe = index.coerceIn(0, (books.size - 1).coerceAtLeast(0))
+        scope.launch {
+            focus.animateTo(safe.toFloat(), tween(220))
+            selectedSlug = books.getOrNull(safe)?.slug
+        }
+    }
+
+    LaunchedEffect(books.map { it.slug }) {
+        if (books.isEmpty()) return@LaunchedEffect
+        val target = books.indexOfFirst { it.slug == selectedSlug }
+        if (target >= 0) {
+            if (focus.value.roundToInt() != target) focus.snapTo(target.toFloat())
+        } else {
+            val safe = focus.value.coerceIn(0f, (books.size - 1).toFloat())
+            focus.snapTo(safe)
+            selectedSlug = books.getOrNull(safe.roundToInt())?.slug
+        }
+    }
+
     // 封面：按 slug 懒加载，加载失败就退回纯色书脊，不影响书架可用
     LaunchedEffect(books.map { it.slug to it.coverUrl }) {
         val loader = context.imageLoader
@@ -101,9 +131,7 @@ fun ShelfBookRow(
             .pointerInput(books.size) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
-                        scope.launch {
-                            focus.animateTo(focus.value.roundToInt().toFloat(), tween(240))
-                        }
+                        select(focus.value.roundToInt())
                     },
                 ) { change, dragAmount ->
                     change.consume()
@@ -119,7 +147,7 @@ fun ShelfBookRow(
                         if (idx == focus.value.roundToInt()) {
                             books.getOrNull(idx)?.let { onOpenDetail(it.slug) }
                         } else {
-                            scope.launch { focus.animateTo(idx.toFloat(), tween(220)) }
+                            select(idx)
                         }
                     },
                     onLongPress = { offset ->
@@ -155,8 +183,9 @@ private fun hitTest(x: Float, widthPx: Float, density: Float, focus: Float, coun
         val weight = (1f - abs(dist)).coerceIn(0f, 1f)
         val originX = ShelfGeometry.origin(ShelfGeometry.coverFor(viewportDp), ShelfGeometry.bodyHeight(ShelfGeometry.coverFor(viewportDp)), weight).x * density
         val bookLeft = startX + dist * pitch + originX
-        // 判定区间：书脊 + 一部分封面，保证点得到"这本书"
-        val bookRight = bookLeft + spine + cover * ShelfGeometry.DEPTH_X * 0.55f
+        // 判定区间：整本足迹（书脊 + 封面在屏幕上的投影），
+        // 之前只算到一半，点封面右侧会没反应——这是"点了没动静"的直接原因。
+        val bookRight = bookLeft + spine + cover * ShelfGeometry.DEPTH_X
         val center = (bookLeft + bookRight) / 2f
         if (x in bookLeft..bookRight) {
             val d = abs(x - center)

@@ -101,7 +101,11 @@ fun BookshelfScreen(
 
                 ShelfBookRow(
                     books = sorted.map { it.toShelfBook() },
-                    onOpenDetail = onOpenDetail,
+                    onOpenDetail = { slug ->
+                        // 旧书架在打开书籍时会清掉「有更新」标记，新书架当时漏了这一步
+                        BookUpdateStore.clearUpdate(slug)
+                        onOpenDetail(slug)
+                    },
                     onLongPress = { shelfBook ->
                         statusTarget = books.firstOrNull { it.slug == shelfBook.slug }
                     },
@@ -130,7 +134,10 @@ fun BookshelfScreen(
                     TextButton(onClick = {
                         statusTarget = null
                         val target = book.lastChapterId ?: book.firstChapterId
-                        if (target != null) onBookClick(book.slug, target)
+                        if (target != null) {
+                            BookUpdateStore.clearUpdate(book.slug)
+                            onBookClick(book.slug, target)
+                        }
                     }) { Text("继续阅读") }
 
                     TextButton(onClick = {

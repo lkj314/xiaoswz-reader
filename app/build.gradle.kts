@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 125
-        versionName = "0.23.0" // 0.23.0·立体书架正式版：书架页由封面网格改为 3D 书墙（ShelfGeometry 抽出共用、ShelfBookRow 接入真实封面：http 走 Coil、data: 自行解码，setPolyToPoly 把位图贴到斜面）；点非焦点本先选中、点焦点本进详情、长按管理（继续阅读/详情/改状态/移出）。
+        versionCode = 126
+        versionName = "0.23.1" // 0.23.1·书架稳定性修复：① 选中本按 slug 记忆（rememberSaveable），筛选切换/排序变化/从详情返回都不再跳本或整排空白；② 点击热区扩到整本足迹（此前只到一半，点封面右侧没反应）；③ 打开书籍时补回「有更新」标记清理（旧书架有、新书架漏了）。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")
