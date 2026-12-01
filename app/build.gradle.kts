@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 122
-        versionName = "0.22.3" // 0.22.3·离线书库：我的 → 离线书库，一键把全库（5 本 2655 章）下载到本机；复用 ChapterCacheManager（7 天新鲜期/300MB LRU）与 downloadWholeBook（已缓存跳过、并发 3）；展示整库占用/每本覆盖度/数据截至时间；支持单本补齐与删除；不做后台自动同步。
+        versionCode = 123
+        versionName = "0.22.4" // 0.22.4·立体书架样张（实验）：新增 Routes.SHELF_LAB 与 ShelfLabScreen，用统一的深度向量把每本书自绘成「封面+书脊+顶面」三面体，拖动驱动连续 focus、松手吸附；入口在 我的 → 本地与备份 →「立体书架（样张）」。仅预览观感与帧率，不影响现有书架。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

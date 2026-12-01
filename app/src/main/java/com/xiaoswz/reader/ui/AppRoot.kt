@@ -74,6 +74,7 @@ import com.xiaoswz.reader.ui.me.MeScreen
 import com.xiaoswz.reader.ui.annotation.AnnotationCenterScreen
 import com.xiaoswz.reader.ui.download.DownloadCenterScreen
 import com.xiaoswz.reader.ui.offline.OfflineLibraryScreen
+import com.xiaoswz.reader.ui.shelf.ShelfLabScreen
 import com.xiaoswz.reader.ui.detail.CharacterDetailScreen
 import com.xiaoswz.reader.ui.creator.CreatorHubScreen
 import com.xiaoswz.reader.ui.creator.CharacterAdminScreen
@@ -132,6 +133,7 @@ object Routes {
     const val ANNOTATION_CENTER = "annotation-center"
     const val DOWNLOAD_CENTER = "download-center"
     const val OFFLINE_LIBRARY = "offline-library" // 0.22.3 整库离线下载
+    const val SHELF_LAB = "shelf-lab" // 0.22.4 立体书架样张（实验）
 
     // slug 可能含中文，必须 URL 编码后再拼路由
     fun detail(slug: String) = "detail/${Uri.encode(slug)}"
@@ -455,6 +457,7 @@ private fun AppShell() {
                         onOpenAnnotations = { navController.navigate(Routes.ANNOTATION_CENTER) },
                         onOpenDownloads = { navController.navigate(Routes.DOWNLOAD_CENTER) },
                         onOpenOfflineLibrary = { navController.navigate(Routes.OFFLINE_LIBRARY) },
+                        onOpenShelfLab = { navController.navigate(Routes.SHELF_LAB) },
                         onOpenBooklists = { navController.navigate(Routes.BOOKLISTS) },
                         onOpenPlugins = { navController.navigate(Routes.PLUGIN_PLAZA) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -503,6 +506,16 @@ private fun AppShell() {
                         onBack = { navController.popBackStack() },
                         onOpenBook = { slug -> navController.navigate(Routes.detail(slug)) },
                     )
+                }
+
+                composable(
+                    route = Routes.SHELF_LAB,
+                    enterTransition = { EnterTransitionX },
+                    exitTransition = { ExitTransitionX },
+                    popEnterTransition = { PopEnterTransitionX },
+                    popExitTransition = { PopExitTransitionX },
+                ) {
+                    ShelfLabScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable(Routes.SETTINGS) {
