@@ -22,8 +22,8 @@ android {
         applicationId = "com.xiaoswz.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 126
-        versionName = "0.23.1" // 0.23.1·书架稳定性修复：① 选中本按 slug 记忆（rememberSaveable），筛选切换/排序变化/从详情返回都不再跳本或整排空白；② 点击热区扩到整本足迹（此前只到一半，点封面右侧没反应）；③ 打开书籍时补回「有更新」标记清理（旧书架有、新书架漏了）。
+        versionCode = 127
+        versionName = "0.23.2" // 0.23.2·书架位置与"落地感"修复：① 书墙不再贴屏幕最底部——原实现把 baseY（书顶边基准）又叠在 0.46×容器高 上，两套基准相加把书推到底部；改为「书架舞台」语义并按书体居中；② 补上沿深度向量的地板与接地阴影（原来地板是水平线、阴影与书底完全重合等于没画），书才像立在板上；③ 书架下方补齐配套：书名/作者/状态/进度条 + 「01 / 05」页码与上一本/下一本。
 
         // 数据源：冲浪中文网公开只读 API
         buildConfigField("String", "API_BASE_URL", "\"https://xiaoswz.vercel.app\"")

@@ -30,7 +30,17 @@ internal object ShelfGeometry {
 
     fun pullDistance(cover: Float): Float = cover * 0.84f
 
+    /** 书顶边在「书架舞台」内的基准 y（原版语义：这是顶边，不是中心） */
     fun baseY(cover: Float, height: Float): Float = -cover * DEPTH_Y + height * 0.60f + 12f
+
+    /**
+     * 书架舞台的总高度 = 顶边基准 + 书高 + 60（地面与投影的余量）。
+     *
+     * 原版把书架当作一块**固定高度的物理书柜**（约 440dp），而不是撑满全屏；
+     * 页面在它下方接书名/进度条。这正是「书应该居中而不是掉到最下面」的由来：
+     * 只要底板高度对了，书自然落在舞台中央。
+     */
+    fun rowHeight(cover: Float, height: Float): Float = baseY(cover, height) + height + 60f
 
     fun railY(distance: Float): Float {
         val d = distance.coerceIn(-7f, 7f)

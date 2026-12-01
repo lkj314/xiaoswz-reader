@@ -1,5 +1,8 @@
 package com.xiaoswz.reader.ui.bookshelf
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,8 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -20,9 +26,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xiaoswz.reader.data.bookshelf.BookEntity
 import com.xiaoswz.reader.data.bookshelf.BookUpdateStore
@@ -32,6 +42,7 @@ import com.xiaoswz.reader.ui.components.EmptyState
 import com.xiaoswz.reader.ui.shelf.ShelfBook
 import com.xiaoswz.reader.ui.shelf.ShelfBookRow
 import com.xiaoswz.reader.ui.theme.GlassTokens
+import com.xiaoswz.reader.ui.theme.MetaIcons
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +68,11 @@ fun BookshelfScreen(
 
     var filter by remember { mutableStateOf("all") }
     var statusTarget by remember { mutableStateOf<BookEntity?>(null) }
+
+    // 书架焦点（由 ShelfBookRow 逐帧上报）与「上一本/下一本」指令
+    var focusIndex by remember { mutableStateOf(0) }
+    var stepCommand by remember { mutableStateOf(0) }
+    var stepDirection by remember { mutableStateOf(0) }
 
     val shown = if (filter == "all") books else books.filter { it.status == filter }
     val sorted = shown.sortedByDescending { it.lastReadAt }
@@ -99,27 +115,102 @@ fun BookshelfScreen(
                         }
                 }
 
-                ShelfBookRow(
-                    books = sorted.map { it.toShelfBook() },
-                    onOpenDetail = { slug ->
-                        // 旧书架在打开书籍时会清掉「有更新」标记，新书架当时漏了这一步
-                        BookUpdateStore.clearUpdate(slug)
-                        onOpenDetail(slug)
-                    },
-                    onLongPress = { shelfBook ->
-                        statusTarget = books.firstOrNull { it.slug == shelfBook.slug }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-
-                Text(
-                    "拖动浏览 · 点选中的书进详情 · 长按管理",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GlassTokens.TertiaryLabel,
+                // 书架舞台：ShelfBookRow 内部按「固定高度书柜」垂直居中（rowHeight ≈ 440dp），
+                // 这里用 weight(1f) 把筛选条与底部信息条之间的空间全给它，
+                // 于是书落在页面中央，而不是被推到屏幕最下面。
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .weight(1f)
+                        // 极矮视口里书架会上下溢出，裁掉而不是画到筛选条与书名条上
+                        .clipToBounds(),
+                ) {
+                    ShelfBookRow(
+                        books = sorted.map { it.toShelfBook() },
+                        onOpenDetail = { slug ->
+                            // 旧书架在打开书籍时会清掉「有更新」标记，新书架当时漏了这一步
+                            BookUpdateStore.clearUpdate(slug)
+                            onOpenDetail(slug)
+                        },
+                        onLongPress = { shelfBook ->
+                            statusTarget = books.firstOrNull { it.slug == shelfBook.slug }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        onFocusChange = { focusIndex = it },
+                        stepCommand = stepCommand,
+                        stepDirection = stepDirection,
+                    )
+                }
+
+                // ── 书架下方的配套区（原版也是这套结构：书柜 → 书名条 → 页码行）──
+                val focused = sorted.getOrNull(
+                    focusIndex.coerceIn(0, (sorted.size - 1).coerceAtLeast(0)),
                 )
+                focused?.let { book ->
+                    ShelfCaption(
+                        book = book,
+                        onOpen = {
+                            BookUpdateStore.clearUpdate(book.slug)
+                            onOpenDetail(book.slug)
+                        },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "拖动浏览 · 点选中的书进详情 · 长按管理",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GlassTokens.TertiaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            stepDirection = -1
+                            stepCommand++
+                        },
+                        enabled = focusIndex > 0,
+                    ) {
+                        Icon(
+                            MetaIcons.NavigateBefore,
+                            contentDescription = "上一本",
+                            tint = if (focusIndex > 0) {
+                                GlassTokens.SecondaryLabel
+                            } else {
+                                GlassTokens.QuaternaryLabel
+                            },
+                        )
+                    }
+                    Text(
+                        "${(focusIndex + 1).toString().padStart(2, '0')} / " +
+                            sorted.size.toString().padStart(2, '0'),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GlassTokens.SecondaryLabel,
+                    )
+                    IconButton(
+                        onClick = {
+                            stepDirection = 1
+                            stepCommand++
+                        },
+                        enabled = focusIndex < sorted.size - 1,
+                    ) {
+                        Icon(
+                            MetaIcons.NavigateNext,
+                            contentDescription = "下一本",
+                            tint = if (focusIndex < sorted.size - 1) {
+                                GlassTokens.SecondaryLabel
+                            } else {
+                                GlassTokens.QuaternaryLabel
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -177,3 +268,53 @@ private fun BookEntity.toShelfBook(): ShelfBook = ShelfBook(
     progress = progressPercent,
     hasUpdate = BookUpdateStore.getHasUpdate(slug),
 )
+
+/**
+ * 书架下方的书名条（对应原版书架「书柜 → 书名/作者 → 页码」的中间一层）。
+ *
+ * 原版并不是只有一个孤立的 3D 书架：书柜下面紧接着当前选中的那本书的信息，
+ * 点它就能打开。少了这一层，书架会像悬在页面中间的一块装饰。
+ */
+@Composable
+private fun ShelfCaption(book: BookEntity, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(GlassTokens.GlassFill)
+            .border(1.dp, GlassTokens.GlassBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                book.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = GlassTokens.Label,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${book.author?.takeIf { it.isNotBlank() } ?: "佚名"} · " +
+                    "${statusLabel(book.status)} · 已读 ${book.progressPercent}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = GlassTokens.SecondaryLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            MetaIcons.ArrowForward,
+            contentDescription = null,
+            tint = GlassTokens.TertiaryLabel,
+        )
+    }
+}
+
+private fun statusLabel(status: String): String = when (status) {
+    "finished" -> "已读完"
+    "plan" -> "想读"
+    else -> "在读"
+}

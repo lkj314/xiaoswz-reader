@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -41,6 +42,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -68,6 +70,11 @@ fun ShelfBookRow(
     onLongPress: (ShelfBook) -> Unit,
     modifier: Modifier = Modifier,
     initialIndex: Int = 0,
+    /** 当前选中本变化时上报（书架页用它显示书名/进度与页码） */
+    onFocusChange: (Int) -> Unit = {},
+    /** 外部「上一本 / 下一本」指令：每递增一次执行一次，方向由 stepDirection 决定 */
+    stepCommand: Int = 0,
+    stepDirection: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,6 +107,22 @@ fun ShelfBookRow(
             val safe = focus.value.coerceIn(0f, (books.size - 1).toFloat())
             focus.snapTo(safe)
             selectedSlug = books.getOrNull(safe.roundToInt())?.slug
+        }
+    }
+
+    // 把当前焦点（拖动时逐帧变化）报给书架页，用于书名条与页码
+    LaunchedEffect(focus) {
+        snapshotFlow { focus.value.roundToInt() }
+            .distinctUntilChanged()
+            .collect { idx ->
+                if (books.isNotEmpty()) onFocusChange(idx.coerceIn(0, books.size - 1))
+            }
+    }
+
+    // 外部「上一本 / 下一本」：用递增的 command 触发，避免把 select 暴露出去
+    LaunchedEffect(stepCommand) {
+        if (stepCommand > 0 && stepDirection != 0 && books.isNotEmpty()) {
+            select(focus.value.roundToInt() + stepDirection)
         }
     }
 
@@ -213,22 +236,83 @@ private fun DrawScope.drawShelfBooks(
     val height = heightDp * d
     val foot = ShelfGeometry.footprint(spineDp, coverDp) * d
     val startX = size.width / 2f - foot / 2f
-    val baseCenterY = size.height * 0.46f
+
+    // 书架舞台：原版把书架当作约 440dp 高的「物理书柜」（rowHeight = baseY + 书高 + 60），
+    // 而不是撑满全屏。这里让舞台在可用高度内垂直居中。
+    // 之前把 baseY 当成「中心偏移」又叠在 0.46×高度 上，两套基准相加，
+    // 书被推到屏幕最底部 —— 就是「书籍在最下面而不是中间」的直接原因。
+    // 舞台原点 = 让【书本身】在可用高度里垂直居中。
+    // 不能直接居中 rowHeight：baseY 里有 60% 书高的上方余量（留给弧形起伏），
+    // 居中的话整排书会整体偏下（书顶 283dp / 书底 486dp，页面中心 363dp）。
+    // 允许为负：极矮的视口里让书上下均匀溢出、由外层裁剪，好过把书顶到最底下。
+    val bookTop = (size.height - heightDp * d) / 2f
+    val stageTop = bookTop - ShelfGeometry.baseY(coverDp, heightDp) * d
 
     // 远 → 近；焦点本最后画，保证它压住邻居
     val order = books.indices.sortedWith(
         compareBy({ if (abs(it - focus) < 0.5f) 1 else 0 }, { it }),
     )
 
-    for (i in order) {
+    // 落点先算一遍：地板与书体必须用同一套坐标，否则书底会与地板错开
+    val slots = order.mapNotNull { i ->
         val dist = i - focus
-        if (abs(dist) > 6.2f) continue
+        if (abs(dist) > 6.2f) return@mapNotNull null
         val weight = (1f - abs(dist)).coerceIn(0f, 1f)
         val origin = ShelfGeometry.origin(coverDp, heightDp, weight)
-        val x = startX + dist * pitch + origin.x * d
-        val y = baseCenterY + ShelfGeometry.railY(dist) * d + origin.y * d
-        drawOneBook(books[i], covers[books[i].slug], x, y, spine, cover, height, weight, measurer)
+        ShelfSlot(
+            index = i,
+            x = startX + dist * pitch + origin.x * d,
+            // origin.y 本身已经含 baseY（书顶边基准），所以这里不再额外叠加
+            y = stageTop + (origin.y + ShelfGeometry.railY(dist)) * d,
+            weight = weight,
+        )
     }
+
+    // 第一趟：地板。沿深度向量的平行四边形，是「书立在板上」的关键；
+    // 只画一条水平线的话，书底（斜的）会与地板错开，整排书看起来像斜插在空中。
+    slots.forEach { drawShelfFloor(it.x, it.y, spine, cover, height) }
+
+    // 第二趟：书（远 → 近，焦点本最后画，压住邻居）
+    slots.forEach { slot ->
+        drawOneBook(
+            books[slot.index], covers[books[slot.index].slug],
+            slot.x, slot.y, spine, cover, height, slot.weight, measurer,
+        )
+    }
+}
+
+private class ShelfSlot(val index: Int, val x: Float, val y: Float, val weight: Float)
+
+/** 地板：书脊底角出发、沿深度向量延伸的板面，尾部向左下多出一点当作板厚 */
+private fun DrawScope.drawShelfFloor(
+    ox: Float,
+    oy: Float,
+    spine: Float,
+    cover: Float,
+    height: Float,
+) {
+    val dx = ShelfGeometry.DEPTH_X
+    val dy = ShelfGeometry.DEPTH_Y
+    val baseY = oy + height
+    val tail = 9f * density
+    val front = Offset(ox + 1.5f, baseY + 1.5f)
+    val floor = Path().apply {
+        moveTo(ox, baseY)
+        lineTo(front.x, front.y)
+        lineTo(front.x + cover * dx, front.y + cover * dy)
+        lineTo(ox + cover * dx, baseY + cover * dy)
+        lineTo(ox + cover * dx - tail, baseY + cover * dy + tail)
+        lineTo(ox - tail, baseY + tail)
+        close()
+    }
+    drawPath(
+        floor,
+        Brush.linearGradient(
+            colors = listOf(Color(0x1F8A806B), Color(0x0A8A806B)),
+            start = Offset(ox + cover * dx, baseY + cover * dy),
+            end = Offset(ox, baseY + tail),
+        ),
+    )
 }
 
 private fun DrawScope.drawOneBook(
@@ -251,15 +335,19 @@ private fun DrawScope.drawOneBook(
     val coverBackBottom = Offset(coverBackTop.x, coverBackTop.y + height)
     val spineBottom = Offset(spineTop.x, spineTop.y + height)
 
-    // 书架投影
+    // 接地阴影：整体压到书底下方一点点（原实现与书底面完全重合，被书盖住等于没画）
+    val sink = 7f * density
     val shadow = Path().apply {
-        moveTo(spineBottom.x, spineBottom.y)
-        lineTo(spineBackTop.x, spineBackTop.y + height)
-        lineTo(coverBackBottom.x, coverBackBottom.y)
-        lineTo(coverBackBottom.x - spine, coverBackBottom.y - spine * 0.10f)
+        moveTo(spineBottom.x, spineBottom.y + sink)
+        lineTo(spineBackTop.x, spineBackTop.y + height + sink)
+        lineTo(coverBackBottom.x, coverBackBottom.y + sink)
+        lineTo(
+            coverBackBottom.x - spine,
+            coverBackBottom.y - spine * 0.10f + sink,
+        )
         close()
     }
-    drawPath(shadow, Color(0x12000000))
+    drawPath(shadow, Color(0x1A000000))
 
     // 顶面（书页切口）
     val top = Path().apply {
